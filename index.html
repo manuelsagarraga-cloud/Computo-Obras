@@ -1484,7 +1484,7 @@ function togglePass() {
   else { p.type = 'password'; e.textContent = '👁'; }
 }
 
-const APP_BUILD = '2026-12-09.3';
+const APP_BUILD = '2026-12-09.4';
 console.log('Cómputo de Obras — build', APP_BUILD);
 document.addEventListener('DOMContentLoaded',()=>{const b=document.getElementById('app-build-label');if(b)b.textContent='build '+APP_BUILD;});
 // Red de seguridad: ninguna promesa sin capturar puede dejar el spinner colgado
@@ -2795,13 +2795,16 @@ function computeObra(obraId) {
     if ((armData.x || armData.y) && !armData.armTipo) {
       const xyCod = armData.diamPpal || (['losa_maciza', 'platea'].includes(tipoEstructural(coef.cod)) ? 'MAT-002' : 'MAT-003');
       const xyMat = matPorCod(xyCod);
-      const mlXY = num(armData.x || 0) + num(armData.y || 0);
-      const barrasXY = Math.ceil(mlXY / 12);
-      if (xyMat && barrasXY > 0) {
-        matItems.push({ nombre: xyMat.nombre + ' (parrilla)', unidad: 'barra', unComercial: 'barras 12m', divisor: 1,
-          cantidadBase: mlXY, cantidadComercial: barrasXY,
-          precioUnit: xyMat.precio, subtotal: barrasXY * xyMat.precio, matFound: true });
-      }
+      const yMat = armData.diamY && armData.diamY !== xyCod ? matPorCod(armData.diamY) : xyMat;   // Ø propio de los hierros Y
+      // mismo Ø en X e Y: se suman los ml y se redondea una vez (como siempre); Ø distintos: cada uno con lo suyo
+      (xyMat === yMat ? [[xyMat, num(armData.x || 0) + num(armData.y || 0)]] : [[xyMat, num(armData.x || 0)], [yMat, num(armData.y || 0)]]).forEach(([mt, ml]) => {
+        const barrasXY = Math.ceil(ml / 12);
+        if (mt && barrasXY > 0) {
+          matItems.push({ nombre: mt.nombre + ' (parrilla)', unidad: 'barra', unComercial: 'barras 12m', divisor: 1,
+            cantidadBase: ml, cantidadComercial: barrasXY,
+            precioUnit: mt.precio, subtotal: barrasXY * mt.precio, matFound: true });
+        }
+      });
     }
     // Hierros extra (refuerzos puntuales), por Ø
     const xhMl = xhMlParse(armData.xhMl);
@@ -3469,6 +3472,7 @@ function calcArmadura(tipo, dims) {
     // Parrilla en dos direcciones
     // sep = separación de los hierros X (paralelos al Ancho); sepY = la de los Y (paralelos al Largo). Sin sepY propia usa la de X.
     const sepYp = dims.sepY > 0 ? dims.sepY : sep;
+    const diamYp = dims.diamY || diamPpal;   // sin Ø propio para Y: el mismo que X (como antes)
     const cantX = Math.ceil(largo / sep) + 1;
     const cantY = Math.ceil(ancho / sepYp) + 1;
     const longX = ancho + ANCLAJE*2;
@@ -3482,8 +3486,8 @@ function calcArmadura(tipo, dims) {
       mlX: +mlX.toFixed(3),
       mlY: +mlY.toFixed(3),
       cantX: cantX * cant, cantY: cantY * cant,
-      diamPpal,
-      resumen: `${cant}u × ${ancho}×${largo}×${alto}m | parrilla ${DIAM_LABEL[diamPpal]||''} c/${+(sep*100).toFixed(1)}${sepYp !== sep ? '×' + +(sepYp*100).toFixed(1) : ''}cm`
+      diamPpal, diamY: diamYp,
+      resumen: `${cant}u × ${ancho}×${largo}×${alto}m | parrilla ${diamYp !== diamPpal ? 'X ' + (DIAM_LABEL[diamPpal]||'') + ' / Y ' + (DIAM_LABEL[diamYp]||'') : (DIAM_LABEL[diamPpal]||'')} c/${+(sep*100).toFixed(1)}${sepYp !== sep ? '×' + +(sepYp*100).toFixed(1) : ''}cm`
     };
   }
 
@@ -4298,8 +4302,19 @@ function onTareaChange() {
       ${ig('dim-sep','Sep. hierros X (m)','0.20')}
       ${ig('dim-sep2','Sep. hierros Y (m)','0.20')}
       <div class="ig-item">
-          <div class="ig-label">Ø hierros parrilla</div>
+          <div class="ig-label">Ø hierros X</div>
           <select class="ig-input" id="dim-diam-ppal" onchange="calcDimEstructural()" style="font-family:var(--mono);font-size:11px;padding:6px;">
+            <option value="MAT-001">Ø6mm</option>
+            <option value="MAT-002">Ø8mm</option>
+            <option value="MAT-003" selected>Ø10mm</option>
+            <option value="MAT-004">Ø12mm</option>
+            <option value="MAT-005">Ø16mm</option>
+            <option value="MAT-006">Ø20mm</option>
+          </select>
+        </div>
+      <div class="ig-item">
+          <div class="ig-label">Ø hierros Y</div>
+          <select class="ig-input" id="dim-diam-y" onchange="calcDimEstructural()" style="font-family:var(--mono);font-size:11px;padding:6px;">
             <option value="MAT-001">Ø6mm</option>
             <option value="MAT-002">Ø8mm</option>
             <option value="MAT-003" selected>Ø10mm</option>
@@ -5158,7 +5173,7 @@ const _escH = v => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').
 function descOriginal(rawDesc) {
   const d = String(rawDesc || '');
   let t = d.split('|')[0];
-  if (/^\s*(est|ppal|sup|inf|x|y|res|armTipo|hierroDiam|diamPpal|mlTotal|barras|m2Malla|nv|esc)\s*:/.test(t)) return '';
+  if (/^\s*(est|ppal|sup|inf|x|y|res|armTipo|hierroDiam|diamPpal|diamY|mlTotal|barras|m2Malla|nv|esc)\s*:/.test(t)) return '';
   return t.replace(/^\s*\[[^\]]*\]\s*/, '').trim();
 }
 function formatArmDesc(rawDesc) {
@@ -5254,7 +5269,7 @@ function calcDimEstructural() {
   if (tipo === 'columna') dims = { diamEst:document.getElementById('dim-diam-est')?.value||'MAT-001', ladoA:g('dim-la'), ladoB:g('dim-lb'), ml:g('dim-ml'), sepEst:g('dim-sep')||0.25, cantPpal:g('dim-np')||4, diamPpal:document.getElementById('dim-diam-ppal')?.value||'MAT-003', cantElem:g('dim-cant-elem')||1 };
   else if (tipo === 'viga') dims = { diamEst:document.getElementById('dim-diam-est')?.value||'MAT-001', ladoA:g('dim-la'), ladoB:g('dim-lb'), ml:g('dim-ml'), sepEst:g('dim-sep')||0.25, cantSup:g('dim-ns')||2, cantInf:g('dim-ni')||2, diamPpal:document.getElementById('dim-diam-ppal')?.value||'MAT-003', diamSup:document.getElementById('dim-diam-sup')?.value||'MAT-002', anc:g('dim-anc'), cantElem:g('dim-cant-elem')||1, xh: xhLeer('') };
   else if (tipo === 'zapata') dims = dimsZapataCorrida('');
-  else if (tipo === 'zapata_puntual') dims = { ancho:g('dim-la'), largo:g('dim-lb'), alto:g('dim-ml'), sep:g('dim-sep')||0.20, sepY:g('dim-sep2')||g('dim-sep')||0.20, cant:g('dim-cant')||1, diamPpal:document.getElementById('dim-diam-ppal')?.value||'MAT-003' };
+  else if (tipo === 'zapata_puntual') dims = { ancho:g('dim-la'), largo:g('dim-lb'), alto:g('dim-ml'), sep:g('dim-sep')||0.20, sepY:g('dim-sep2')||g('dim-sep')||0.20, cant:g('dim-cant')||1, diamPpal:document.getElementById('dim-diam-ppal')?.value||'MAT-003', diamY:document.getElementById('dim-diam-y')?.value||'' };
   else if (tipo === 'zapata_excentrica') dims = dimsZapataExcentrica('');
   else if (tipo === 'tabique_hormigon') {
     const armTipo = document.getElementById('dim-arm-tipo')?.value || 'hierros';
@@ -5338,6 +5353,7 @@ async function saveMedicion(keepOpen) {
     if (r.armTipo) extras.push(`armTipo:${r.armTipo}`);
     if (r.hierroDiam) extras.push(`hierroDiam:${r.hierroDiam}`);
     if (r.diamPpal) extras.push(`diamPpal:${r.diamPpal}`);
+    if (r.diamY) extras.push(`diamY:${r.diamY}`);
     if (r.m2Malla) extras.push(`m2Malla:${r.m2Malla}`);
     if (r.cantHojas) extras.push(`cantHojas:${r.cantHojas}`);
     if (r.mallaTipo) extras.push(`mallaTipo:${r.mallaTipo}`);
@@ -5603,8 +5619,8 @@ function _buildEditDimsWrap(coef, wrap) {
   function ige(id, label, placeholder='0.00', step='0.01') {
     return `<div class="ig-item"><div class="ig-label">${label}</div><input class="ig-input" id="e-${id}" type="number" placeholder="${placeholder}" step="${step}" oninput="calcEditDimEstructural()"></div>`;
   }
-  const diamSelect = (elId, selected='MAT-003') => `<div class="ig-item">
-    <div class="ig-label">Ø hierros ppal</div>
+  const diamSelect = (elId, selected='MAT-003', label='Ø hierros ppal') => `<div class="ig-item">
+    <div class="ig-label">${label}</div>
     <select class="ig-input" id="e-${elId}" onchange="calcEditDimEstructural()" style="font-family:var(--mono);font-size:11px;padding:6px;">
       <option value="MAT-001" ${selected==='MAT-001'?'selected':''}>Ø6mm</option>
       <option value="MAT-002" ${selected==='MAT-002'?'selected':''}>Ø8mm</option>
@@ -5700,7 +5716,8 @@ function _buildEditDimsWrap(coef, wrap) {
       ${ige('dim-ml','Alto (m)')}
       ${ige('dim-sep','Sep. hierros X (m)','0.20')}
       ${ige('dim-sep2','Sep. hierros Y (m)','0.20')}
-      ${diamSelect('dim-diam-ppal')}
+      ${diamSelect('dim-diam-ppal','MAT-003','Ø hierros X')}
+      ${diamSelect('dim-diam-y','MAT-003','Ø hierros Y')}
       ${ige('dim-cant', esCabezal(coef.cod) ? 'Cantidad de cabezales' : 'Cantidad de zapatas','1','1')}
       ${previewBlock}`;
   }
@@ -5915,7 +5932,7 @@ function calcEditDimEstructural() {
   if (tipo === 'columna') dims = { diamEst:document.getElementById('e-dim-diam-est')?.value||'MAT-001', ladoA:g('dim-la'), ladoB:g('dim-lb'), ml:g('dim-ml'), sepEst:g('dim-sep')||0.25, cantPpal:g('dim-np')||4, diamPpal:document.getElementById('e-dim-diam-ppal')?.value||'MAT-003', cantElem:g('dim-cant-elem')||1 };
   else if (tipo === 'viga') dims = { diamEst:document.getElementById('e-dim-diam-est')?.value||'MAT-001', ladoA:g('dim-la'), ladoB:g('dim-lb'), ml:g('dim-ml'), sepEst:g('dim-sep')||0.25, cantSup:g('dim-ns')||2, cantInf:g('dim-ni')||2, diamPpal:document.getElementById('e-dim-diam-ppal')?.value||'MAT-003', diamSup:document.getElementById('e-dim-diam-sup')?.value||'MAT-002', anc:g('dim-anc'), cantElem:g('dim-cant-elem')||1, xh: xhLeer('e-') };
   else if (tipo === 'zapata') dims = dimsZapataCorrida('e-');
-  else if (tipo === 'zapata_puntual') dims = { ancho:g('dim-la'), largo:g('dim-lb'), alto:g('dim-ml'), sep:g('dim-sep')||0.20, sepY:g('dim-sep2')||g('dim-sep')||0.20, cant:g('dim-cant')||1, diamPpal:document.getElementById('e-dim-diam-ppal')?.value||'MAT-003' };
+  else if (tipo === 'zapata_puntual') dims = { ancho:g('dim-la'), largo:g('dim-lb'), alto:g('dim-ml'), sep:g('dim-sep')||0.20, sepY:g('dim-sep2')||g('dim-sep')||0.20, cant:g('dim-cant')||1, diamPpal:document.getElementById('e-dim-diam-ppal')?.value||'MAT-003', diamY:document.getElementById('e-dim-diam-y')?.value||'' };
   else if (tipo === 'zapata_excentrica') dims = dimsZapataExcentrica('e-');
   else if (tipo === 'tabique_hormigon') {
     const armTipo = document.getElementById('e-dim-arm-tipo')?.value || 'hierros';
@@ -6245,6 +6262,8 @@ function openEditMed(medId) {
         // Pre-cargar campos de armadura desde descripción pipe-delimited
         if (armData.diamPpal && document.getElementById('e-dim-diam-ppal'))
           document.getElementById('e-dim-diam-ppal').value = armData.diamPpal;
+        if (armData.diamY && document.getElementById('e-dim-diam-y'))
+          document.getElementById('e-dim-diam-y').value = armData.diamY;
         if (armData.hierroDiam && document.getElementById('e-dim-hierro-diam'))
           document.getElementById('e-dim-hierro-diam').value = armData.hierroDiam;
         if (armData.mallaTipo && document.getElementById('e-dim-malla-tipo'))
@@ -6511,7 +6530,7 @@ async function saveEditMed() {
 
   // Reconstruir descripción con datos de armadura (como saveMedicion)
   // 1) Quitar pipe-data anterior de la descripción
-  const armKeys = ['est:','ppal:','sup:','inf:','x:','y:','ref:','refDiam:','mlTotal:','barras:','armTipo:','hierroDiam:','diamPpal:','m2Malla:','cantHojas:','mallaTipo:','res:','iSep:','iSep2:','iNp:','iNs:','iNi:','iCant:','iRefMl:','iRefLargo:','iRefSep:','armDef:','iEspCC:','nv:','esc:','iLa:','iLb:','iMl:','iE:','iBw:','iD:','iN8:','iNd:','sec:','diamSec:','diamEst:','iAla:','iNAla:','diamSup:','iAnc:','xh:','xhMl:','pn:','refXd:'];
+  const armKeys = ['est:','ppal:','sup:','inf:','x:','y:','ref:','refDiam:','mlTotal:','barras:','armTipo:','hierroDiam:','diamPpal:','diamY:','m2Malla:','cantHojas:','mallaTipo:','res:','iSep:','iSep2:','iNp:','iNs:','iNi:','iCant:','iRefMl:','iRefLargo:','iRefSep:','armDef:','iEspCC:','nv:','esc:','iLa:','iLb:','iMl:','iE:','iBw:','iD:','iN8:','iNd:','sec:','diamSec:','diamEst:','iAla:','iNAla:','diamSup:','iAnc:','xh:','xhMl:','pn:','refXd:'];
   const pipeIdx = newDesc.lastIndexOf(' | ');
   if (pipeIdx >= 0) {
     const tail = newDesc.slice(pipeIdx + 3);
@@ -6538,6 +6557,7 @@ async function saveEditMed() {
     if (r.armTipo) extras.push(`armTipo:${r.armTipo}`);
     if (r.hierroDiam) extras.push(`hierroDiam:${r.hierroDiam}`);
     if (r.diamPpal) extras.push(`diamPpal:${r.diamPpal}`);
+    if (r.diamY) extras.push(`diamY:${r.diamY}`);
     if (r.m2Malla) extras.push(`m2Malla:${r.m2Malla}`);
     if (r.cantHojas) extras.push(`cantHojas:${r.cantHojas}`);
     if (r.mallaTipo) extras.push(`mallaTipo:${r.mallaTipo}`);
@@ -7508,8 +7528,15 @@ function consolidarMateriales(obraId, medsFiltro) {
       if (rMat) addConsolidado(rMat, num(armData.ref), '(refuerzo)');
     }
     if ((armData.x || armData.y) && !armData.armTipo) {
-      const xyMat = matPorCod((armData.diamPpal || (['losa_maciza', 'platea'].includes(tipoEstructural(coef.cod)) ? 'MAT-002' : 'MAT-003')));
-      if (xyMat) addConsolidado(xyMat, num(armData.x || 0) + num(armData.y || 0), '(parrilla)');
+      const xyCodC = armData.diamPpal || (['losa_maciza', 'platea'].includes(tipoEstructural(coef.cod)) ? 'MAT-002' : 'MAT-003');
+      const xyMat = matPorCod(xyCodC);
+      const yMatC = armData.diamY && armData.diamY !== xyCodC ? matPorCod(armData.diamY) : xyMat;   // Ø propio de los hierros Y
+      // mismo Ø en X e Y: se suman los ml y se redondea una vez (como siempre); Ø distintos: cada uno con lo suyo
+      if (xyMat === yMatC) { if (xyMat) addConsolidado(xyMat, num(armData.x || 0) + num(armData.y || 0), '(parrilla)'); }
+      else {
+        if (xyMat && num(armData.x) > 0) addConsolidado(xyMat, num(armData.x), '(parrilla)');
+        if (yMatC && num(armData.y) > 0) addConsolidado(yMatC, num(armData.y), '(parrilla)');
+      }
     }
     const xhMlC = xhMlParse(armData.xhMl);
     if (!armData.armTipo) Object.entries(xhMlC).forEach(([cod, ml]) => { const xMat = matPorCod(cod); if (xMat) addConsolidado(xMat, ml, '(hierros extra)'); });
