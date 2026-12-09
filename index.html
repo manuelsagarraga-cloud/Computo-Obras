@@ -1484,7 +1484,7 @@ function togglePass() {
   else { p.type = 'password'; e.textContent = '👁'; }
 }
 
-const APP_BUILD = '2026-11-17.2';
+const APP_BUILD = '2026-12-09.1';
 console.log('Cómputo de Obras — build', APP_BUILD);
 document.addEventListener('DOMContentLoaded',()=>{const b=document.getElementById('app-build-label');if(b)b.textContent='build '+APP_BUILD;});
 // Red de seguridad: ninguna promesa sin capturar puede dejar el spinner colgado
@@ -7454,13 +7454,16 @@ function consolidarMateriales(obraId, medsFiltro) {
     // Hierros de columnas, vigas, zapatas (est/ppal/sup/inf)
     const addConsolidado = (matObj, mlVal, label) => {
       const barras = Math.ceil(mlVal / 12);
-      const key = matObj.nombre + (label ? ` ${label}` : '');
+      const key = matObj.nombre;   // un solo renglón por material: el uso (inf, sup, estribos…) queda en el desglose
       if (!consolidado[key]) {
         consolidado[key] = { nombre: key, unBase: 'ml', unComercial: 'barras 12m', divisor: 12, cantBase: 0, cantComercial: 0, precio: matObj.precio, rubros: new Set() };
-      }
+      } else if (consolidado[key].divisor !== 12) consolidado[key].mezcla = true;   // el renglón ya existía con otra unidad: no se pueden sumar sin revisar
       consolidado[key].cantBase += mlVal;
       consolidado[key].cantComercial += barras;
       consolidado[key].rubros.add(coef.rubro);
+      const uso = label ? label.replace(/[()]/g, '') : 'principal';
+      const dg = consolidado[key].desglose || (consolidado[key].desglose = {});
+      dg[uso] = (dg[uso] || 0) + barras;
       if (armData.armDef) consolidado[key].mlDef = (consolidado[key].mlDef || 0) + mlVal;   // armadura por defecto del import, sin detallar
     };
     if (armData.est && !armData.armTipo) {
@@ -7676,6 +7679,10 @@ function loadCompras() {
 let _comprasCache = {}; // { obraId: [filas] }
 const _escC = s => String(s ?? '').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
 const _normMat = s => String(s||'').trim().toLowerCase();
+// Nombre del material sin el sufijo de uso de las barras ("… (inf)", "… (sup)"): compras viejas registradas con sufijo caen en el mismo renglón
+const _matGrupo = n => String(n || '').replace(/\s*\((estribos|secundarios|sup|inf|refuerzo|parrilla|hierros extra|ref|bastones)\)\s*$/i, '');
+// "35 principal · 10 inf · 10 sup"
+const _desgloseTxt = dg => dg ? Object.entries(dg).filter(([, v]) => v > 0).map(([k, v]) => `${v.toLocaleString('es-AR')} ${k}`).join(' · ') : '';
 
 async function loadComprasReales(obraId, force=false) {
   if (!force && _comprasCache[obraId]) return _comprasCache[obraId];
@@ -7689,11 +7696,11 @@ function calcSaldoCompras(obraId) {
   const compras = _comprasCache[obraId] || [];
   const filas = {};
   Object.values(consolidado).forEach(m => {
-    filas[_normMat(m.nombre)] = { nombre:m.nombre, un:m.unComercial, computado:m.cantComercialCeil, comprado:0, pedido:0, presup:m.subtotal, precioRef:m.precio, gastado:0, nCompras:0, enComputo:true };
+    filas[_normMat(m.nombre)] = { desglose:m.desglose, nombre:m.nombre, un:m.unComercial, computado:m.cantComercialCeil, comprado:0, pedido:0, presup:m.subtotal, precioRef:m.precio, gastado:0, nCompras:0, enComputo:true };
   });
   compras.forEach(c => {
-    const k = _normMat(c.material);
-    if (!filas[k]) filas[k] = { nombre:c.material, un:c.un||'', computado:0, comprado:0, pedido:0, presup:0, precioRef:num(c.precio_unit), gastado:0, nCompras:0, enComputo:false };
+    const k = _normMat(_matGrupo(c.material));
+    if (!filas[k]) filas[k] = { nombre:_matGrupo(c.material), un:c.un||'', computado:0, comprado:0, pedido:0, presup:0, precioRef:num(c.precio_unit), gastado:0, nCompras:0, enComputo:false };
     // Un renglón de pedido todavía no está comprado: no suma gasto, pero cuenta como "ya pedido"
     if ((c.estado || 'recibido') === 'pedido') { filas[k].pedido += num(c.cantidad); return; }
     filas[k].comprado += num(c.cantidad);
@@ -7853,8 +7860,9 @@ function _necesidadPeriodo(obraId, vinculo, desde, hasta, ant, soloPend) {
     const fechaCompra = new Date(g.tarea.inicio.getTime() - ant * dia);
     Object.values(consolidarMateriales(obraId, g.meds)).forEach(m => {
       const k = _normMat(m.nombre);
-      if (!nec[k]) nec[k] = { nombre: m.nombre, cant: 0, divisor: m.divisor, un: m.unComercial, fecha: fechaCompra, tareas: new Set() };
+      if (!nec[k]) nec[k] = { nombre: m.nombre, cant: 0, divisor: m.divisor, un: m.unComercial, fecha: fechaCompra, tareas: new Set(), desglose: {} };
       nec[k].cant += num(m.cantComercial);
+      Object.entries(m.desglose || {}).forEach(([u, v]) => { nec[k].desglose[u] = (nec[k].desglose[u] || 0) + v; });
       if (fechaCompra < nec[k].fecha) nec[k].fecha = fechaCompra;
       nec[k].tareas.add((g.tarea.item ? g.tarea.item.key + ' ' : '') + g.tarea.nombre);
     });
@@ -7889,7 +7897,7 @@ async function renderPedir(obraId) {
   // Saldo de toda la obra: computado − recibido − pedido pendiente
   const s = calcSaldoCompras(obraId);
   const saldoPor = new Map(s.filas.map(f => [_normMat(f.nombre), f]));
-  const base = modo === 'crono' && periodo ? Object.values(periodo.nec) : s.filas.filter(f => f.enComputo).map(f => ({ nombre: f.nombre, cant: f.computado, un: f.un, fecha: null, tareas: new Set() }));
+  const base = modo === 'crono' && periodo ? Object.values(periodo.nec) : s.filas.filter(f => f.enComputo).map(f => ({ nombre: f.nombre, cant: f.computado, un: f.un, fecha: null, tareas: new Set(), desglose: f.desglose }));
   const filas = base.map(n => {
     const f = saldoPor.get(_normMat(n.nombre)) || { computado: n.cant, comprado: 0, pedido: 0, precioRef: _matBase(n.nombre)?.precio || 0, un: n.un };
     const falta = Math.max(0, +(f.computado - f.comprado - f.pedido).toFixed(3));
@@ -7897,7 +7905,7 @@ async function renderPedir(obraId) {
     const mb = _matBase(n.nombre);
     return {
       nombre: n.nombre, cod: mb?.cod || '', cat: mb?.cat || '', un: n.un || f.un || mb?.unidad || '',
-      fecha: n.fecha ? _isoDe(n.fecha) : '', tareas: [...(n.tareas || [])],
+      fecha: n.fecha ? _isoDe(n.fecha) : '', tareas: [...(n.tareas || [])], desglose: _desgloseTxt(n.desglose),
       necesario: num(n.cant), computado: f.computado, comprado: f.comprado, pedido: f.pedido, falta,
       aPedir: Math.ceil(aPedir * 1000) / 1000, precio: num(f.precioPend || f.precioRef || mb?.precio || 0),
       proveedor: _provSugerido(obraId, n.nombre)
@@ -7938,7 +7946,7 @@ async function renderPedir(obraId) {
         </tr></thead>
         <tbody>${visibles.map(({ f, i }) => `<tr>
           <td><input type="checkbox" class="pedir-chk" data-i="${i}" style="width:auto;" ${f.aPedir > 0 ? 'checked' : ''} onchange="_pedirResumen()"></td>
-          <td class="hi">${_escC(f.nombre)}${f.cat ? `<div style="font-size:9px;color:var(--tx3);">${_escC(f.cat)}</div>` : ''}</td>
+          <td class="hi">${_escC(f.nombre)}${f.cat || f.desglose ? `<div style="font-size:9px;color:var(--tx3);">${_escC(f.cat)}${f.cat && f.desglose ? ' · ' : ''}${_escC(f.desglose)}</div>` : ''}</td>
           ${modo === 'crono' ? `<td style="white-space:nowrap;" title="${_escC(f.tareas.join('\n'))}">${_fechaAR(f.fecha)}</td><td class="num">${fmtQ(f.necesario)}</td>` : ''}
           <td class="num" style="color:var(--tx3);">${fmtQ(f.computado)}</td>
           <td class="num">${f.comprado ? fmtQ(f.comprado) : '—'}</td>
