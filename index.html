@@ -1484,7 +1484,7 @@ function togglePass() {
   else { p.type = 'password'; e.textContent = '👁'; }
 }
 
-const APP_BUILD = '2026-12-09.6';
+const APP_BUILD = '2026-12-09.7';
 console.log('Cómputo de Obras — build', APP_BUILD);
 document.addEventListener('DOMContentLoaded',()=>{const b=document.getElementById('app-build-label');if(b)b.textContent='build '+APP_BUILD;});
 // Red de seguridad: ninguna promesa sin capturar puede dejar el spinner colgado
@@ -2641,7 +2641,7 @@ function computeObra(obraId) {
     const coefMats = Array.isArray(coef.mats) ? coef.mats : (typeof coef.mats === 'string' ? JSON.parse(coef.mats||'[]') : []);
     // mat_overrides: { "nombre_original": "id_seleccionado" }
     const overrides = (med.mat_overrides && typeof med.mat_overrides === 'object') ? med.mat_overrides : {};
-    const matItems = coefMats.map(cm => {
+    const matItems = (vigActivo(coef, med) ? [] : coefMats).map(cm => {
       let mat;
       let matNombre = cm.matRef;
       // Si hay un override para este material, usar el material alternativo
@@ -2837,6 +2837,7 @@ function computeObra(obraId) {
     // Filtrar materiales con cantidad 0
     // Losa nervurada con casetones: materiales calculados desde los datos de la losa (no tiene coeficientes fijos)
     nervMatItems(coef, med, desp).forEach(it => matItems.push(it));
+    vigMatItems(coef, med, desp).forEach(it => matItems.push(it));   // losa de viguetas con datos propios
     const matItemsFilt = matItems.filter(i => i.cantidadBase > 0 || i.cantidadComercial > 0);
     const totalMats = matItemsFilt.reduce((s, i) => s + i.subtotal, 0);
     let moRef = 0, moRefDesc = '';
@@ -4056,14 +4057,14 @@ function armDiagramaSVG(tipo, v) {
     for (let i = 0; i <= n; i++) {
       const xv = x0 + i*sep*sc;
       b += _S.path(`M${xv-4} ${yTop+hcc} L${xv-4} ${yTop+hcc+hb-6} L${xv-12} ${yTop+hcc+hb-6} L${xv-12} ${yTop+hcc+hb} L${xv+12} ${yTop+hcc+hb} L${xv+12} ${yTop+hcc+hb-6} L${xv+4} ${yTop+hcc+hb-6} L${xv+4} ${yTop+hcc}`, _cMain, 1.6);
-      if (i < n) b += _S.rect(xv+14, yTop+hcc+3, sep*sc-28, hb-6, 'var(--tx3)', 'none', 1, '3 2') + _S.text(xv+sep*sc/2, yTop+hcc+hb/2+4, 'bovedilla', {a:'middle',c:'var(--tx3)',size:9});
+      if (i < n) b += _S.rect(xv+14, yTop+hcc+3, sep*sc-28, hb-6, 'var(--tx3)', 'none', 1, '3 2') + _S.text(xv+sep*sc/2, yTop+hcc+hb/2+4, (v.vgc && v.vgc !== 'bov') ? 'telgopor' : 'bovedilla', {a:'middle',c:'var(--tx3)',size:9});
     }
     b += _dimH(x0, x0+sep*sc, yTop+hcc+hb+22, _E('dim-sep', `sep. viguetas ${_fm(sep)} m`));
     b += _dimV(x0+ancho+14, yTop, yTop+hcc, _E('dim-ml', `capa ${_fm(cc*100,0)} cm`), false);
     b += _S.text(300, 212, 'Paño ' + _E('dim-la', `${_fm(v.la || 4)}`) + ' × ' + _E('dim-lb', `${_fm(v.lb || 3)} m`) + ' · ' + _E('dim-cant-elem', `${ne} ${ne === 1 ? 'paño' : 'paños'}`), {size:10,b:true});
     b += _leyenda(30, 212, [{c:_cMain,t:'vigueta pretensada'},{c:_cRef,t:'malla en capa de compresión',dash:'3 2'}]);
     b += _planLuz(452, 40, 88, 64, v.luz === 'lb' ? 'lb' : 'la', v.la, v.lb);
-    notas = [`Las viguetas cubren la <b>luz</b> (${v.luz === 'lb' ? 'el Ancho' : 'el Largo'} del paño) y apoyan en los lados opuestos · cantidad = lado sin apoyo / separación · bovedillas ≈ 5,6 u/m² · Hº = superficie × capa de compresión`];
+    notas = [`Las viguetas cubren la <b>luz</b> (${v.luz === 'lb' ? 'el Ancho' : 'el Largo'} del paño) y apoyan en los lados opuestos · cantidad = lado sin apoyo / separación · ${v.vgc && v.vgc !== 'bov' ? 'bloques de telgopor de 1 m a lo largo de cada vigueta' : 'bovedillas ≈ 5,6 u/m²'} · Hº = superficie × (capa + 1 cm de relleno)`];
   }
 
   if (!b) return '';
@@ -4088,7 +4089,7 @@ function renderArmDiagrama() {
   const g = id => num(document.getElementById(id)?.value);
   const v = {
     la: g('dim-la'), lb: g('dim-lb'), ml: g('dim-ml'), sep: g('dim-sep'), sep2: g('dim-sep2'),
-    sepX: g('dim-sep'), sepY: g('dim-sep2'), luz: document.getElementById('dim-luz')?.value || 'la',
+    sepX: g('dim-sep'), sepY: g('dim-sep2'), luz: document.getElementById('dim-luz')?.value || 'la', vgc: document.getElementById('dim-vg-comp')?.value || 'bov',
     np: g('dim-np') || 0, ns: g('dim-ns') || 0, ni: g('dim-ni') || 0, anc: g('dim-anc'),
     diamSup: document.getElementById('dim-diam-sup')?.value || '', diamEst: document.getElementById('dim-diam-est')?.value || '',
     diam: document.getElementById('dim-diam-ppal')?.value || document.getElementById('dim-hierro-diam')?.value || 'MAT-003',
@@ -4463,6 +4464,7 @@ function onTareaChange() {
         </select></div>
       ${ig('dim-sep','Separación entre viguetas (m)','0.50')}
       ${ig('dim-ml','Espesor capa de compresión (m)','0.05','0.01')}
+      ${vigSelectsHTML('', 'calcDimEstructural()')}
       ${ig('dim-cant-elem','Cantidad de paños','1','1')}
       <div class="ig-item" style="grid-column:1/-1;">
         <div class="ig-label">Resultado calculado</div>
@@ -4558,36 +4560,20 @@ function onTareaChange() {
 // ── Cálculos para losa de viguetas ──
 function calcDimLosaVigueta() {
   const g = id => document.getElementById(id);
-  const largo = num(g('dim-la')?.value);
-  const ancho = num(g('dim-lb')?.value);
-  const sep   = num(g('dim-sep')?.value) || 0.50;
-  const espCC = num(g('dim-ml')?.value) || 0.05;
-  const cantP = num(g('dim-cant-elem')?.value) || 1;
-  const luzAncho = g('dim-luz')?.value === 'lb';   // luz = Ancho: las viguetas corren al Ancho y se reparten a lo largo del Largo
-  const luzM = luzAncho ? ancho : largo, ladoSin = luzAncho ? largo : ancho;
+  const p = vigLeerUI('');
+  const cantP = p.np, largo = p.la, ancho = p.lb, sep = p.sep, espCC = p.cc;
   const m2 = largo * ancho * cantP;
-  const cantViguetas = largo > 0 ? Math.ceil(ladoSin / sep) * cantP : 0;
-  const cantBovedillas = largo > 0 ? Math.round(m2 * 5.6) : 0; // ~5.6 u/m² estándar
-  const m3Horm = m2 * espCC; // capa de compresión
+  const c = vigCalc(p, m2);
   const preview = g('arm-preview');
-  if (preview) {
-    let html = '';
-    if (m2 > 0) {
-      html += `<b>Superficie:</b> ${m2.toFixed(2)} m²<br>`;
-      html += `<b>Viguetas:</b> ~${cantViguetas} u de ${luzM} m de luz (sep. ${sep}m)<br>`;
-      html += `<b>Bovedillas:</b> ~${cantBovedillas} u (~5.6/m²)<br>`;
-      html += `<b>Hº capa compresión:</b> ${m3Horm.toFixed(3)} m³ (esp. ${espCC}m)<br>`;
-    }
-    preview.innerHTML = html;
-  }
+  if (preview) preview.innerHTML = m2 > 0 ? vigPreviewHTML(c) : '';
   const res = g('dim-res');
   if (res) res.value = m2 > 0 ? +m2.toFixed(2) : '';
 
   // Guardar para saveMedicion
   if (m2 > 0) {
-    window._armResult = { m3: +m2.toFixed(2), resumen: `${cantP > 1 ? cantP + ' paños · ' : ''}${largo}×${ancho}m · sep ${sep}m · CC ${espCC}m` };
+    window._armResult = { m3: +m2.toFixed(2), resumen: `${cantP > 1 ? cantP + ' paños · ' : ''}${largo}×${ancho}m · luz ${c.luzM}m · sep ${sep}m · CC ${espCC}m · ${c.vmat ? c.vmat.nombre.replace(/^Vigueta hormigón /i, 'vigueta ') : 'vigueta'} · ${c.comp.nom.toLowerCase()}` };
     window._armTipo = 'losa_vigueta';
-    window._armDims = { largo, ancho, sep, espCC, cantElem: cantP, luz: luzAncho ? 'lb' : 'la' };
+    window._armDims = { largo, ancho, sep, espCC, cantElem: cantP, luz: p.luz, vg: vigStr(p) };
   }
 }
 
@@ -4701,6 +4687,98 @@ function nervGeom(p, k) {
   return { L, T, np, nNerv, porFila, lBar, bloques: Math.ceil(bloquesNetos * 1.03), bloquesNetos,
            mlInf: filas * p.ni * lBar, mlSup: filas * p.ns * lBar, nEst: filas * nEstNerv, nEstNerv, mlEst: filas * nEstNerv * k.perEst };
 }
+// ── Losa de viguetas: vigueta elegida (o automática por la luz) y relleno bovedilla / telgopor ─────────────
+// Datos en la descripción:  vg:c=bov|e10|e12;v=auto|MAT-0xx;luz=la|lb;sep=0.5;la=4;lb=3;cc=0.05;np=2
+// Sin vg: la medición sigue con el coeficiente fijo de la tarea (0,42 vigueta de 4,20 m + 5,6 bovedillas + 0,06 m³ por m²).
+const VG_COMP = { bov: { nom: 'Bovedilla cerámica', cod: 'MAT-033' }, e10: { nom: 'Telgopor 10 cm de alto', cod: 'MAT-043' }, e12: { nom: 'Telgopor 12 cm de alto', cod: 'MAT-044' } };
+const VG_APOYO = 0.20;        // apoyo total (10 cm por extremo): la vigueta tiene que ser ≥ luz + 0,20 m
+const VG_EPS_LARGO = 1.0;     // largo del bloque de telgopor (los MAT-043 / MAT-044 son de 1000 mm)
+const VG_BOV_M2 = 5.6;        // bovedillas por m² (el mismo valor que usaba el coeficiente)
+const VG_RELLENO = 0.01;      // m³/m² de hormigón entre viguetas, además de la capa (con capa de 5 cm da los 0,06 del coeficiente)
+function vigNorm(p) {
+  p = p || {};
+  const n = (v, d) => (v === undefined || v === null || v === '' || isNaN(parseFloat(v))) ? d : parseFloat(v);
+  return {
+    c: VG_COMP[p.c] ? p.c : 'bov',
+    v: /^MAT-\d+$/.test(String(p.v || '')) ? String(p.v) : 'auto',
+    luz: p.luz === 'lb' ? 'lb' : 'la',
+    sep: n(p.sep, 0.50) > 0 ? n(p.sep, 0.50) : 0.50,
+    la: Math.max(0, n(p.la, 0)), lb: Math.max(0, n(p.lb, 0)),
+    cc: Math.max(0, n(p.cc, 0.05)), np: Math.max(1, n(p.np, 1))
+  };
+}
+function vigParse(str) {
+  const o = {};
+  (str || '').split(';').forEach(kv => { const i = kv.indexOf('='); if (i > 0) o[kv.slice(0, i).trim()] = kv.slice(i + 1).trim(); });
+  return vigNorm(o);
+}
+function vigStr(p) { p = vigNorm(p); return `c=${p.c};v=${p.v};luz=${p.luz};sep=${p.sep};la=${p.la};lb=${p.lb};cc=${p.cc};np=${p.np}`; }
+function vigDesdeDesc(desc) { const m = String(desc || '').match(/(?:^|\|)\s*vg:([^|]*)/); return m ? vigParse(m[1]) : null; }
+function vigActivo(coef, med) { return !!coef && tipoEstructural(coef.cod) === 'losa_vigueta' && !!vigDesdeDesc(med.desc || med.descripcion || ''); }
+// Viguetas de la base (materiales "Vigueta …  X.XX m"), de menor a mayor largo
+function vigCatalogo() {
+  return matsEmpresa().filter(m => /^vigueta/i.test(m.nombre || '')).map(m => {
+    const mm = String(m.nombre).match(/(\d+[.,]\d+)\s*m\b/);
+    return { cod: m.cod, nombre: m.nombre, largo: mm ? parseFloat(mm[1].replace(',', '.')) : 0 };
+  }).filter(x => x.largo > 0).sort((a, b) => a.largo - b.largo);
+}
+// m2 = superficie total de la medición. Devuelve cantidades y avisos.
+function vigCalc(p, m2) {
+  p = vigNorm(p);
+  const luzM = p.luz === 'lb' ? p.lb : p.la, ladoSin = p.luz === 'lb' ? p.la : p.lb;
+  const m2P = p.la * p.lb * p.np;
+  m2 = m2 > 0 ? m2 : m2P;
+  const k = m2P > 0 ? m2 / m2P : 1;                     // los m² de la medición pueden diferir del paño medido: se escala
+  const nVig = ladoSin > 0 ? Math.ceil(Math.ceil(ladoSin / p.sep) * p.np * k) : 0;
+  const cat = vigCatalogo(), need = luzM + VG_APOYO;
+  const auto = p.v === 'auto';
+  let vmat = auto ? cat.find(x => x.largo >= need - 1e-9) : cat.find(x => x.cod === p.v);
+  let ningunaLlega = false, corta = false;
+  if (auto && !vmat) { vmat = cat[cat.length - 1] || null; ningunaLlega = true; }
+  if (!auto && vmat && vmat.largo < need - 1e-9) corta = true;
+  const comp = VG_COMP[p.c];
+  const nComp = p.c === 'bov' ? m2 * VG_BOV_M2 : nVig * Math.ceil(luzM / VG_EPS_LARGO - 1e-9);
+  return { p, luzM, ladoSin, m2, nVig, vmat, auto, need, ningunaLlega, corta, comp, nComp, hor: m2 * (p.cc + VG_RELLENO) };
+}
+function vigPreviewHTML(c) {
+  if (!(c.m2 > 0)) return '';
+  const f = (n, d = 2) => (+n).toLocaleString('es-AR', { maximumFractionDigits: d });
+  let h = `<b>Superficie:</b> ${f(c.m2)} m²<br>`;
+  h += `<b>Vigueta${c.auto ? ' (automática)' : ''}:</b> ${c.vmat ? c.vmat.nombre : '—'} × ${c.nVig} u · luz ${f(c.luzM)} m + apoyos ${f(VG_APOYO)} m = ${f(c.need)} m<br>`;
+  if (c.ningunaLlega) h += `<span style="color:var(--am);">⚠ Ninguna vigueta de la base llega a ${f(c.need)} m: se muestra la más larga. Revisá la luz o cargá una vigueta más larga en Bases → Materiales.</span><br>`;
+  if (c.corta) h += `<span style="color:var(--am);">⚠ La vigueta elegida (${f(c.vmat.largo)} m) es más corta que luz + apoyos (${f(c.need)} m).</span><br>`;
+  h += `<b>${c.comp.nom}:</b> ~${Math.ceil(c.nComp)} u${c.p.c === 'bov' ? ` (${f(VG_BOV_M2, 1)}/m²)` : ` · bloques de ${f(VG_EPS_LARGO, 1)} m a lo largo de cada vigueta`}<br>`;
+  h += `<b>Hº capa + relleno:</b> ${f(c.hor, 3)} m³ (capa ${f(c.p.cc)} m + ${f(VG_RELLENO)} m de relleno entre viguetas)<br>`;
+  return h;
+}
+// Selectores del formulario (alta y edición)
+function vigSelectsHTML(pfx, fn) {
+  const sel = (id, label, opts) => `<div class="ig-item"><div class="ig-label">${label}</div>
+    <select class="ig-input" id="${pfx}${id}" onchange="${fn}" style="font-family:var(--mono);font-size:11px;padding:6px;">${opts}</select></div>`;
+  const comp = Object.entries(VG_COMP).map(([k, v]) => `<option value="${k}">${v.nom}</option>`).join('');
+  const vig = `<option value="auto">Automática: la más corta que cubra luz + ${VG_APOYO.toFixed(2).replace('.', ',')} m</option>` + vigCatalogo().map(x => `<option value="${x.cod}">${_escH(x.nombre)}</option>`).join('');
+  return sel('dim-vg-comp', 'Relleno entre viguetas', comp) + sel('dim-vg-vig', 'Vigueta', vig);
+}
+function vigLeerUI(pfx) {
+  const gv = id => document.getElementById(pfx + id)?.value;
+  return vigNorm({ c: gv('dim-vg-comp'), v: gv('dim-vg-vig'), luz: gv('dim-luz'), sep: gv('dim-sep'), la: gv('dim-la'), lb: gv('dim-lb'), cc: gv('dim-ml'), np: gv('dim-cant-elem') });
+}
+// Materiales de una medición de losa de viguetas con datos guardados (vg:). m² = cantidad de la medición.
+function vigMatItems(coef, med, desp) {
+  if (!vigActivo(coef, med)) return [];
+  const m2Med = num(med.cantidad);
+  if (!(m2Med > 0)) return [];
+  const p = vigDesdeDesc(med.desc || med.descripcion || ''), c = vigCalc(p, m2Med), dsp = desp || 1, out = [];
+  const add = (mat, nom, un, base, com) => { if (!(base > 0)) return; const precio = mat ? num(mat.precio) : 0;
+    out.push({ nombre: mat ? mat.nombre : nom, unidad: un, unComercial: un, divisor: 1, cantidadBase: +base.toFixed(4), cantidadComercial: com, precioUnit: precio, subtotal: com * precio, matFound: !!mat }); };
+  if (c.vmat) add(matPorCod(c.vmat.cod), c.vmat.nombre, 'u', c.nVig, c.nVig);
+  add(matPorCod(c.comp.cod) || findMat(c.comp.nom), c.comp.nom + ' — a definir', 'u', c.nComp * dsp, Math.ceil(c.nComp * dsp - 1e-9));
+  const ov = med.mat_overrides && med.mat_overrides['Hormigón elaborado H17'];
+  const hMat = (ov ? _conCongelado(matsEmpresa().find(m => m.id === ov)) : null) || findMat('Hormigón elaborado H17');
+  add(hMat, 'Hormigón elaborado H17', 'm³', c.hor * dsp, c.hor * dsp);
+  return out;
+}
+
 function _nervMat(cod) {
   return matPorCod(cod) || null;
 }
@@ -5200,7 +5278,7 @@ const _escH = v => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').
 function descOriginal(rawDesc) {
   const d = String(rawDesc || '');
   let t = d.split('|')[0];
-  if (/^\s*(est|ppal|sup|inf|x|y|res|armTipo|hierroDiam|diamPpal|diamY|mlTotal|barras|m2Malla|nv|esc)\s*:/.test(t)) return '';
+  if (/^\s*(est|ppal|sup|inf|x|y|res|armTipo|hierroDiam|diamPpal|diamY|mlTotal|barras|m2Malla|nv|vg|esc)\s*:/.test(t)) return '';
   return t.replace(/^\s*\[[^\]]*\]\s*/, '').trim();
 }
 function formatArmDesc(rawDesc) {
@@ -5418,6 +5496,7 @@ async function saveMedicion(keepOpen) {
     if (d.sep > 0) extras2.push(`iSep:${d.sep}`);
     if (d.espCC > 0) extras2.push(`iEspCC:${d.espCC}`);
     if (d.luz === 'lb') extras2.push('iLuz:lb');
+    if (d.vg) extras2.push(`vg:${d.vg}`);
     if (d.cantElem > 1) extras2.push(`iCant:${d.cantElem}`);
     if (d.nv) { extras2.push(`nv:${d.nv}`); extras2.push(`res:${d.resumen}`); }
     if (d.panos && d.panos.length > 1) { extras2.push(`pn:${encodeURIComponent(JSON.stringify(d.panos))}`); if (xhMlStr(d.xhMl)) extras2.push(`xhMl:${xhMlStr(d.xhMl)}`); }
@@ -5850,6 +5929,7 @@ function _buildEditDimsWrap(coef, wrap) {
         </select></div>
       ${ige('dim-sep','Separación entre viguetas (m)','0.50')}
       ${ige('dim-ml','Espesor capa de compresión (m)','0.05','0.01')}
+      ${vigSelectsHTML('e-', 'calcEditDimEstructural()')}
       ${ige('dim-cant-elem','Cantidad de paños','1','1')}
       <div class="ig-item" style="grid-column:1/-1;">
         <div class="ig-label">Resultado calculado</div>
@@ -5933,7 +6013,7 @@ function renderEditArmDiagrama() {
   const g = id => num(document.getElementById('e-' + id)?.value);
   const v = {
     la: g('dim-la'), lb: g('dim-lb'), ml: g('dim-ml'), sep: g('dim-sep'), sep2: g('dim-sep2'),
-    sepX: g('dim-sep'), sepY: g('dim-sep2'), luz: document.getElementById('e-dim-luz')?.value || 'la',
+    sepX: g('dim-sep'), sepY: g('dim-sep2'), luz: document.getElementById('e-dim-luz')?.value || 'la', vgc: document.getElementById('e-dim-vg-comp')?.value || 'bov',
     np: g('dim-np') || 0, ns: g('dim-ns') || 0, ni: g('dim-ni') || 0, anc: g('dim-anc'),
     diamSup: document.getElementById('e-dim-diam-sup')?.value || '', diamEst: document.getElementById('e-dim-diam-est')?.value || '',
     diam: document.getElementById('e-dim-diam-ppal')?.value || document.getElementById('e-dim-hierro-diam')?.value || 'MAT-003',
@@ -5977,23 +6057,19 @@ function calcEditDimEstructural() {
   else if (tipo === 'platea' || tipo === 'losa_maciza') dims = { ladoA:g('dim-la'), ladoB:g('dim-lb'), ml:g('dim-ml')||0.20, sepX:g('dim-sep')||0.20, sepY:g('dim-sep2')||0.20, refMl:g('dim-ref-ml'), refLargo:g('dim-ref-largo'), refSep:g('dim-ref-sep')||0.20, refDiam:document.getElementById('e-dim-ref-diam')?.value||'MAT-003' , xh: xhLeer('e-') };
   if ((tipo === 'platea' || tipo === 'losa_maciza') && panosMulti('e-')) { losaPanosAplicar('e-', tipo); return; }
   else if (tipo === 'losa_vigueta') {
-    const largo = g('dim-la'), ancho = g('dim-lb'), sep = g('dim-sep') || 0.50;
-    const espCC = g('dim-ml') || 0.05, cantP = g('dim-cant-elem') || 1;
-    const luzAncho = document.getElementById('e-dim-luz')?.value === 'lb';
-    const luzM = luzAncho ? ancho : largo, ladoSin = luzAncho ? largo : ancho;
+    const p = vigLeerUI('e-');
+    const largo = p.la, ancho = p.lb, sep = p.sep, espCC = p.cc, cantP = p.np;
     const m2 = largo * ancho * cantP;
-    const cantViguetas = largo > 0 ? Math.ceil(ladoSin / sep) * cantP : 0;
-    const cantBovedillas = largo > 0 ? Math.round(m2 * 5.6) : 0;
-    const m3Horm = m2 * espCC;
+    const c = vigCalc(p, m2);
     const preview = document.getElementById('e-arm-preview');
     const res = document.getElementById('e-dim-res');
     if (m2 > 0) {
-      if (preview) preview.innerHTML = `<b>Superficie:</b> ${m2.toFixed(2)} m² (${cantP} paño${cantP>1?'s':''})<br><b>Viguetas:</b> ${cantViguetas} u de ${luzM} m de luz (sep ${sep}m)<br><b>Bovedillas:</b> ~${cantBovedillas} u<br><b>Hº capa compresión:</b> ${m3Horm.toFixed(3)} m³ (esp ${espCC}m)`;
+      if (preview) preview.innerHTML = vigPreviewHTML(c);
       if (res) res.value = +m2.toFixed(2);
       document.getElementById('edit-med-cant').value = +m2.toFixed(2);
     } else { if (preview) preview.textContent = ''; }
     window._editArmResult = null;
-    window._editArmDims = { largo, ancho, sep, espCC, cantElem: cantP, luz: luzAncho ? 'lb' : 'la' };
+    window._editArmDims = { largo, ancho, sep, espCC, cantElem: cantP, luz: p.luz, vg: vigStr(p) };
     return;
   }
   else if (tipo === 'losa_nervurada') {
@@ -6348,6 +6424,11 @@ function openEditMed(medId) {
           document.getElementById('e-dim-ml').value = armData.iEspCC;
         if (armData.iLuz && document.getElementById('e-dim-luz'))
           document.getElementById('e-dim-luz').value = armData.iLuz;
+        if (armData.vg) {
+          const vgP = vigParse(armData.vg);
+          if (document.getElementById('e-dim-vg-comp')) document.getElementById('e-dim-vg-comp').value = vgP.c;
+          if (document.getElementById('e-dim-vg-vig')) document.getElementById('e-dim-vg-vig').value = vgP.v;
+        }
         if (skipCalcPrefill) {
           const pv = document.getElementById('e-arm-preview');
           if (pv) pv.textContent = 'Las dimensiones del texto no coinciden con la cantidad cargada — ajustá algún campo para recalcular (la cantidad no se modificó)';
@@ -6567,7 +6648,7 @@ async function saveEditMed() {
 
   // Reconstruir descripción con datos de armadura (como saveMedicion)
   // 1) Quitar pipe-data anterior de la descripción
-  const armKeys = ['est:','ppal:','sup:','inf:','x:','y:','ref:','refDiam:','mlTotal:','barras:','armTipo:','hierroDiam:','diamPpal:','diamY:','m2Malla:','cantHojas:','mallaTipo:','res:','iSep:','iSep2:','iNp:','iNs:','iNi:','iCant:','iRefMl:','iRefLargo:','iRefSep:','armDef:','iEspCC:','iLuz:','nv:','esc:','iLa:','iLb:','iMl:','iE:','iBw:','iD:','iN8:','iNd:','sec:','diamSec:','diamEst:','iAla:','iNAla:','diamSup:','iAnc:','xh:','xhMl:','pn:','refXd:'];
+  const armKeys = ['est:','ppal:','sup:','inf:','x:','y:','ref:','refDiam:','mlTotal:','barras:','armTipo:','hierroDiam:','diamPpal:','diamY:','m2Malla:','cantHojas:','mallaTipo:','res:','iSep:','iSep2:','iNp:','iNs:','iNi:','iCant:','iRefMl:','iRefLargo:','iRefSep:','armDef:','iEspCC:','iLuz:','vg:','nv:','esc:','iLa:','iLb:','iMl:','iE:','iBw:','iD:','iN8:','iNd:','sec:','diamSec:','diamEst:','iAla:','iNAla:','diamSup:','iAnc:','xh:','xhMl:','pn:','refXd:'];
   const pipeIdx = newDesc.lastIndexOf(' | ');
   if (pipeIdx >= 0) {
     const tail = newDesc.slice(pipeIdx + 3);
@@ -6635,6 +6716,7 @@ async function saveEditMed() {
       if (d.sep > 0) extras2.push(`iSep:${d.sep}`);
       if (d.espCC > 0) extras2.push(`iEspCC:${d.espCC}`);
       if (d.luz === 'lb') extras2.push('iLuz:lb');
+      if (d.vg) extras2.push(`vg:${d.vg}`);
       if (d.cantElem > 1) extras2.push(`iCant:${d.cantElem}`);
       if (d.nv) { extras2.push(`nv:${d.nv}`); extras2.push(`res:${d.resumen}`); }
       if (d.panos && d.panos.length > 1) { extras2.push(`pn:${encodeURIComponent(JSON.stringify(d.panos))}`); if (xhMlStr(d.xhMl)) extras2.push(`xhMl:${xhMlStr(d.xhMl)}`); }
@@ -7456,7 +7538,7 @@ function consolidarMateriales(obraId, medsFiltro) {
     const coefMats = Array.isArray(coef.mats) ? coef.mats : JSON.parse(coef.mats||'[]');
     // Tipo de Hº elegido por medición (mat_overrides): la compra va separada por ese material (H17 / H21 / …)
     const overrides = (med.mat_overrides && typeof med.mat_overrides === 'object') ? med.mat_overrides : {};
-    coefMats.forEach(cm => {
+    (vigActivo(coef, med) ? [] : coefMats).forEach(cm => {
       const qtyBase = cantDesp * num(cm.coef);
       const { divisor, unComercial } = _divComercial(cm);
       const qtyComercial = divisor > 1 ? qtyBase / divisor : qtyBase;
@@ -7594,6 +7676,13 @@ function consolidarMateriales(obraId, medsFiltro) {
         if (armData.armDef) consolidado[keyAl].mlDef = (consolidado[keyAl].mlDef || 0) + kgAl;
       }
     }
+    // Losa de viguetas con vigueta y relleno elegidos
+    vigMatItems(coef, med, desp).forEach(it => {
+      if (!consolidado[it.nombre]) consolidado[it.nombre] = { nombre: it.nombre, unBase: it.unidad, unComercial: it.unComercial, divisor: it.divisor, cantBase: 0, cantComercial: 0, precio: it.precioUnit, rubros: new Set() };
+      consolidado[it.nombre].cantBase += it.cantidadBase;
+      consolidado[it.nombre].cantComercial += it.cantidadComercial;
+      consolidado[it.nombre].rubros.add(coef.rubro);
+    });
     // Losa nervurada con casetones
     nervMatItems(coef, med, desp).forEach(it => {
       if (!consolidado[it.nombre]) consolidado[it.nombre] = { nombre: it.nombre, unBase: it.unidad, unComercial: it.unComercial, divisor: it.divisor, cantBase: 0, cantComercial: 0, precio: it.precioUnit, rubros: new Set() };
