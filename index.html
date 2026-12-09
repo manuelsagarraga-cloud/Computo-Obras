@@ -1484,7 +1484,7 @@ function togglePass() {
   else { p.type = 'password'; e.textContent = '👁'; }
 }
 
-const APP_BUILD = '2026-12-09.8';
+const APP_BUILD = '2026-12-09.9';
 console.log('Cómputo de Obras — build', APP_BUILD);
 document.addEventListener('DOMContentLoaded',()=>{const b=document.getElementById('app-build-label');if(b)b.textContent='build '+APP_BUILD;});
 // Red de seguridad: ninguna promesa sin capturar puede dejar el spinner colgado
@@ -4184,6 +4184,7 @@ function dimsWidgetHTML(cfg) {
         <div id="dim-lineas-lista" style="display:none;margin-bottom:6px;background:var(--bg);border:1px solid var(--border);border-radius:4px;padding:6px 10px;font-size:10px;"></div>
         ${cfg.esp ? `<div style="display:flex;align-items:flex-end;gap:10px;margin:2px 0 8px;flex-wrap:wrap;">
           <div class="ig-item" style="flex:0 0 130px;"><div class="ig-label">Espesor (m)</div><input class="ig-input" id="dim-esp" type="number" step="0.01" placeholder="ej. 0.10" oninput="calcDimAcum()"></div>
+          <div class="ig-item" style="flex:1;min-width:200px;"><div class="ig-label">Malla (armadura)</div><select class="ig-input" id="dim-malla-tipo" onchange="calcDimAcum()" style="font-family:var(--mono);font-size:11px;padding:6px;">${mallaOptsHTML()}</select></div>
           <div id="dim-esp-resumen" style="font-size:11px;color:var(--tx2);padding-bottom:6px;"></div></div>` : ''}
         <div style="display:flex;align-items:center;gap:8px;">
           <div style="font-size:10px;text-transform:uppercase;letter-spacing:.07em;color:var(--tx3);">Total ${cfg.un}${cfg.esp ? ' (m² × espesor)' : ''}</div>
@@ -5198,6 +5199,26 @@ function calcDimLosaNervurada() {
 
 
 // Calcula la línea actual (a×b[×c] − vanos) y, si no hay líneas sumadas, la copia al total
+// Malla SIMA de contrapisos y carpetas: hojas = m² × 1,10 de solape ÷ área de la hoja (3×2,4 m si el nombre no dice otra cosa)
+const MALLA_SOLAPE = 1.10;
+function mallaCatalogo() {
+  return matsEmpresa().filter(m => /^malla\s+sima/i.test(m.nombre || '')).map(m => {
+    const mm = String(m.nombre).match(/hoja\s*(\d+(?:[.,]\d+)?)\s*x\s*(\d+(?:[.,]\d+)?)/i);
+    return { cod: m.cod, nombre: m.nombre, hoja: mm ? parseFloat(mm[1].replace(',', '.')) * parseFloat(mm[2].replace(',', '.')) : 7.2 };
+  });
+}
+function mallaCalc(cod, m2) {
+  const mt = mallaCatalogo().find(x => x.cod === cod);
+  if (!mt || !(m2 > 0)) return null;
+  const m2Malla = +(m2 * MALLA_SOLAPE).toFixed(2);
+  return { mt, m2Malla, hojas: Math.ceil(m2Malla / mt.hoja - 1e-9) };
+}
+function mallaOptsHTML() { return '<option value="">Sin malla</option>' + mallaCatalogo().map(x => `<option value="${x.cod}">${_escH(x.nombre)}</option>`).join(''); }
+// Datos que entienden computeObra y consolidarMateriales (los mismos de la malla de plateas)
+function contraMallaExtras(m2, selId) {
+  const cod = document.getElementById(selId)?.value, r = cod ? mallaCalc(cod, m2) : null;
+  return r ? ['armTipo:malla', `mallaTipo:${cod}`, `m2Malla:${r.m2Malla}`, `cantHojas:${r.hojas}`] : [];
+}
 // Contrapisos / carpetas: la cantidad guardada son m³ = (suma de m² de los paños) × espesor
 function dimM2Actual() {
   const lines = window._dimLineas || [];
@@ -5207,7 +5228,8 @@ function dimEspSync() {
   const esp = document.getElementById('dim-esp'); if (!esp) return;
   const m2 = dimM2Actual(), e = num(esp.value), res = document.getElementById('dim-res'), rs = document.getElementById('dim-esp-resumen');
   if (res) res.value = (m2 > 0 && e > 0) ? +(m2 * e).toFixed(4) : '';
-  if (rs) rs.innerHTML = m2 > 0 ? `<b>${+m2.toFixed(2)} m²</b>${e > 0 ? ` × ${e} m = <b style="color:var(--gr);">${+(m2 * e).toFixed(3)} m³</b>` : ' · falta el espesor'}` : '';
+  const ml = m2 > 0 ? mallaCalc(document.getElementById('dim-malla-tipo')?.value, m2) : null;
+  if (rs) rs.innerHTML = m2 > 0 ? `<b>${+m2.toFixed(2)} m²</b>${e > 0 ? ` × ${e} m = <b style="color:var(--gr);">${+(m2 * e).toFixed(3)} m³</b>` : ' · falta el espesor'}${ml ? `<br>Malla: ${ml.m2Malla} m² (con ${Math.round((MALLA_SOLAPE - 1) * 100)}% de solape) → <b>${ml.hojas} hojas</b>` : ''}` : '';
 }
 function calcDimAcum() {
   const g = id => document.getElementById(id);
@@ -5454,10 +5476,12 @@ async function saveMedicion(keepOpen) {
   }
   // Contrapisos / carpetas: sin espesor no hay m³
   const espEl = document.getElementById('dim-esp');
+  let mallaExtras = [];
   if (espEl) {
     const e = num(espEl.value), m2 = dimM2Actual();
     if (!(e > 0)) { notif('Indicá el espesor (m)'); return; }
     desc = `${desc ? desc + ' ' : ''}· ${+m2.toFixed(2)} m² × e=${e} m`.trim();
+    mallaExtras = contraMallaExtras(m2, 'dim-malla-tipo');
   }
 
   // Si es elemento estructural con armadura, guardamos los datos de hierros
@@ -5528,6 +5552,8 @@ async function saveMedicion(keepOpen) {
     else if (d.xh && d.xh.length) { extras2.push(`xh:${xhStr(d.xh)}`); extras2.push(`xhMl:${xhMlStr(xhMlPorDiam(d.xh, d.cantElem || 1))}`); }
     if (extras2.length) descFinal = (descFinal ? descFinal + ' | ' : '') + extras2.join('|');
   }
+
+  if (mallaExtras.length) descFinal = (descFinal ? descFinal + ' | ' : '') + mallaExtras.join('|');
 
   await withSync(async () => {
     const ubicacion = document.getElementById('med-ubicacion')?.value || 'Global';
@@ -5712,7 +5738,8 @@ function onEditTareaChange() {
 
 // ── Editar: ayudante de medidas para tareas no estructurales ──
 function editDimsHTML(cfg) {
-  if (cfg.esp) cfg = { ...cfg, labels: ['Superficie (m²)', null, 'Espesor (m)'] };
+  const esp = !!cfg.esp;
+  if (esp) cfg = { ...cfg, labels: ['Superficie (m²)', null, 'Espesor (m)'] };
   const inp = (id, lab) => `<div class="ig-item" style="flex:1;min-width:90px;"><div class="ig-label">${lab}</div><input class="ig-input" id="e-${id}" type="number" step="0.01" placeholder="0.00" oninput="calcEditDims()"></div>`;
   return `<div style="grid-column:1/-1;">
       <div style="font-size:10px;color:var(--bl);background:var(--bl-l);padding:6px 10px;border-radius:4px;margin-bottom:6px;">
@@ -5721,6 +5748,7 @@ function editDimsHTML(cfg) {
       <div style="display:flex;gap:6px;align-items:flex-end;flex-wrap:wrap;">
         ${cfg.labels.map((l, i) => l ? inp(['dim-a','dim-b','dim-c'][i], l) : '').join('')}
         ${cfg.vanos ? inp('dim-vanos', 'Vanos a descontar (m²)') : ''}
+        ${esp ? `<div class="ig-item" style="flex:1;min-width:200px;"><div class="ig-label">Malla (armadura)</div><select class="ig-input" id="e-dim-malla-tipo" style="font-family:var(--mono);font-size:11px;padding:6px;">${mallaOptsHTML()}</select></div>` : ''}
         <div class="ig-item" style="flex:1;min-width:90px;"><div class="ig-label">= ${cfg.un}</div><div id="e-dim-linea" style="font-family:var(--mono);font-size:13px;font-weight:600;color:var(--gr);padding:7px 0;">—</div></div>
       </div></div>`;
 }
@@ -5745,6 +5773,8 @@ function editDimsPrecargar(cfg) {
   if (!document.getElementById('e-dim-b')) {   // contrapiso / carpeta: superficie y espesor
     const mn = d.match(/·\s*([\d.]+) m² × e=([\d.]+) m\s*$/), mo = d.match(/^(\d+(?:\.\d+)?)×(\d+(?:\.\d+)?)×(\d+(?:\.\d+)?)\s*$/);
     const set0 = (id, v) => { const el = document.getElementById('e-' + id); if (el && v) el.value = v; };
+    const mm = String((med && (med.desc || med.descripcion)) || '').match(/mallaTipo:(MAT-\d+)/);
+    if (mm && document.getElementById('e-dim-malla-tipo')) document.getElementById('e-dim-malla-tipo').value = mm[1];
     if (mn) { set0('dim-a', mn[1]); set0('dim-c', mn[2]); }
     else if (mo) { set0('dim-a', +(mo[1] * mo[2]).toFixed(3)); set0('dim-c', mo[3]); }
     return;
@@ -6691,6 +6721,14 @@ async function saveEditMed() {
   if (pipeIdx >= 0) {
     const tail = newDesc.slice(pipeIdx + 3);
     if (armKeys.some(k => tail.includes(k))) newDesc = newDesc.slice(0, pipeIdx).trim();
+  }
+  // Contrapiso / carpeta: malla según la superficie cargada
+  const mSelE = document.getElementById('e-dim-malla-tipo');
+  if (mSelE && mSelE.value) {
+    const m2E = num(document.getElementById('e-dim-a')?.value);
+    if (!(m2E > 0)) { notif('Completá la superficie (m²) para calcular la malla'); return; }
+    const mx = contraMallaExtras(m2E, 'e-dim-malla-tipo');
+    if (mx.length) newDesc = (newDesc ? newDesc + ' | ' : '') + mx.join('|');
   }
   // 2) Si hay resultado de armadura del widget, anexar
   if (window._editArmResult && window._editArmResult.m3 === newCant) {
