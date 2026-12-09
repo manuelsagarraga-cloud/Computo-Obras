@@ -123,7 +123,7 @@ body{font-family:var(--mono);background:var(--bg);color:var(--tx);font-size:12px
 .sync-badge.loading{background:var(--am-l);color:var(--am);}
 .badge-src{font-size:9px;color:var(--tx3);}
 .badge-src b{color:var(--gr);}
-.content{padding:20px 24px;flex:1;}
+.content{padding:20px 24px 96px;flex:1;}   /* lugar al final para que el botón flotante del chat no tape los botones de la última fila */
 .page{display:none;}.page.active{display:block;}
 .btn{font-family:var(--mono);font-size:11px;padding:7px 13px;border-radius:4px;cursor:pointer;border:1px solid var(--border-s);background:transparent;color:var(--tx);transition:all .15s;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;}
 .btn:hover{background:var(--surf2);}
@@ -1484,7 +1484,7 @@ function togglePass() {
   else { p.type = 'password'; e.textContent = '👁'; }
 }
 
-const APP_BUILD = '2026-12-09.5';
+const APP_BUILD = '2026-12-09.6';
 console.log('Cómputo de Obras — build', APP_BUILD);
 document.addEventListener('DOMContentLoaded',()=>{const b=document.getElementById('app-build-label');if(b)b.textContent='build '+APP_BUILD;});
 // Red de seguridad: ninguna promesa sin capturar puede dejar el spinner colgado
