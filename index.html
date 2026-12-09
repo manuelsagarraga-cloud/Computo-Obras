@@ -1484,7 +1484,7 @@ function togglePass() {
   else { p.type = 'password'; e.textContent = '👁'; }
 }
 
-const APP_BUILD = '2026-12-09.4';
+const APP_BUILD = '2026-12-09.5';
 console.log('Cómputo de Obras — build', APP_BUILD);
 document.addEventListener('DOMContentLoaded',()=>{const b=document.getElementById('app-build-label');if(b)b.textContent='build '+APP_BUILD;});
 // Red de seguridad: ninguna promesa sin capturar puede dejar el spinner colgado
@@ -3703,6 +3703,24 @@ function zapataSecHtml(pre) {
     + inp('dim-ala', 'Ala de cada extremo (m)', '0.10', '0.01') + inp('dim-nala', 'Alas por barra (0 · 1 · 2)', '2', '1');
 }
 
+// Croquis en planta de un paño de losa: apoyos (vigas o muros) y luz. luz: 'la' = luz en el sentido del Largo (apoyos en los lados del Ancho),
+// 'lb' = luz en el sentido del Ancho (apoyos en los lados del Largo), '2' = apoyada en los 4 lados.
+function _planLuz(x0, y0, W0, H0, luz, la, lb) {
+  la = la > 0 ? la : 4; lb = lb > 0 ? lb : 3;
+  const sc = Math.min(W0 / la, H0 / lb), w = la * sc, h = lb * sc, px = x0 + (W0 - w) / 2, py = y0, t = 6;
+  const ap = (x, y, ww, hh) => _S.rect(x, y, ww, hh, 'var(--tx3)', 'var(--tx3)', 1);
+  let o = _S.text(x0 + W0 / 2, y0 - 8, 'planta: apoyos y luz', {a:'middle',c:'var(--tx3)',size:9});
+  o += _S.rect(px, py, w, h, _cHor, 'var(--bg)');
+  const lin = (horiz, n) => { let r = ''; for (let i = 1; i <= n; i++) r += horiz ? _S.line(px + 3, py + h * i / (n + 1), px + w - 3, py + h * i / (n + 1), _cMain, 1.2) : _S.line(px + w * i / (n + 1), py + 3, px + w * i / (n + 1), py + h - 3, _cMain, 1.2); return r; };
+  let txt;
+  if (luz === 'lb') { o += lin(false, 4) + ap(px, py - t, w, t) + ap(px, py + h, w, t); o += _dimV(px + w / 2, py + 2, py + h - 2, 'luz', false); txt = `luz = Ancho ${_fm(lb)} m`; }
+  else if (luz === '2') { o += lin(true, 2) + lin(false, 2) + ap(px, py - t, w, t) + ap(px, py + h, w, t) + ap(px - t, py, t, h) + ap(px + w, py, t, h); txt = 'apoyada en los 4 lados'; }
+  else { o += lin(true, 4) + ap(px - t, py, t, h) + ap(px + w, py, t, h); o += _dimH(px + 2, px + w - 2, py + h / 2 + 1, 'luz'); txt = `luz = Largo ${_fm(la)} m`; }
+  o += _S.text(x0 + W0 / 2, py + h + t + 14, txt, {a:'middle',size:9,b:true});
+  o += _S.rect(x0 + 4, py + h + t + 21, 8, 6, 'var(--tx3)', 'var(--tx3)', 1) + _S.text(x0 + 16, py + h + t + 27, 'apoyo', {size:9,c:'var(--tx3)'});
+  return o;
+}
+
 function armDiagramaSVG(tipo, v) {
   const W = 560, Hh = 262;
   let b = '';
@@ -4023,6 +4041,7 @@ function armDiagramaSVG(tipo, v) {
     b += _S.text(300, 212, `Hº ${_fm(k.hor,3)} m³/m² (macizado ${_fm(p.mac,0)} %)`, {size:10,b:true});
     b += _S.text(300, 227, `${_fm(k.nCas)} ${mol ? 'molones' : 'casetones'}/m² · ${nervCasNom(p)}`, {size:10});
     b += _S.text(300, 242, (v.la > 0 && v.lb > 0) ? `Paño ${_fm(v.la)} × ${_fm(v.lb)} m · ${ne} ${ne === 1 ? 'paño' : 'paños'}` : '<tspan style="fill:var(--am);font-style:italic">Paño sin medidas: cargá ancho y alto</tspan>', {size:10,b:true});
+    b += _planLuz(452, 40, 88, 64, p.dir === '2' ? '2' : p.dir === '1a' ? 'lb' : 'la', v.la, v.lb);
     notas = [`Hº por m² = (alto del bloque + capa) − bloques/m² × volumen del bloque · bloques/m² = ${p.dir !== '2' ? '1 / (intereje × largo del bloque)' : '1 / intereje²'}`,
              p.ar === 'nv' ? `Barras de nervio: metros de nervio por m² (${p.dir !== '2' ? '1 / intereje' : 'las dos direcciones'}) × cantidad × (luz + luz/6, Chandías)` : 'Acero tomado como kg/m² global',
              k.vEstimado ? 'Volumen del casetón estimado (tronco de pirámide). Si tenés la ficha del proveedor, cargalo: es lo que más mueve el hormigón' : 'Volumen del casetón tomado de la ficha'];
@@ -4043,7 +4062,8 @@ function armDiagramaSVG(tipo, v) {
     b += _dimV(x0+ancho+14, yTop, yTop+hcc, _E('dim-ml', `capa ${_fm(cc*100,0)} cm`), false);
     b += _S.text(300, 212, 'Paño ' + _E('dim-la', `${_fm(v.la || 4)}`) + ' × ' + _E('dim-lb', `${_fm(v.lb || 3)} m`) + ' · ' + _E('dim-cant-elem', `${ne} ${ne === 1 ? 'paño' : 'paños'}`), {size:10,b:true});
     b += _leyenda(30, 212, [{c:_cMain,t:'vigueta pretensada'},{c:_cRef,t:'malla en capa de compresión',dash:'3 2'}]);
-    notas = [`Viguetas = ancho del paño / separación · bovedillas ≈ 5,6 u/m² · Hº = superficie × capa de compresión`];
+    b += _planLuz(452, 40, 88, 64, v.luz === 'lb' ? 'lb' : 'la', v.la, v.lb);
+    notas = [`Las viguetas cubren la <b>luz</b> (${v.luz === 'lb' ? 'el Ancho' : 'el Largo'} del paño) y apoyan en los lados opuestos · cantidad = lado sin apoyo / separación · bovedillas ≈ 5,6 u/m² · Hº = superficie × capa de compresión`];
   }
 
   if (!b) return '';
@@ -4068,7 +4088,7 @@ function renderArmDiagrama() {
   const g = id => num(document.getElementById(id)?.value);
   const v = {
     la: g('dim-la'), lb: g('dim-lb'), ml: g('dim-ml'), sep: g('dim-sep'), sep2: g('dim-sep2'),
-    sepX: g('dim-sep'), sepY: g('dim-sep2'),
+    sepX: g('dim-sep'), sepY: g('dim-sep2'), luz: document.getElementById('dim-luz')?.value || 'la',
     np: g('dim-np') || 0, ns: g('dim-ns') || 0, ni: g('dim-ni') || 0, anc: g('dim-anc'),
     diamSup: document.getElementById('dim-diam-sup')?.value || '', diamEst: document.getElementById('dim-diam-est')?.value || '',
     diam: document.getElementById('dim-diam-ppal')?.value || document.getElementById('dim-hierro-diam')?.value || 'MAT-003',
@@ -4436,6 +4456,11 @@ function onTareaChange() {
       </div>
       ${ig('dim-la','Largo del paño (m)')}
       ${ig('dim-lb','Ancho del paño (m)')}
+      <div class="ig-item"><div class="ig-label">Luz (entre apoyos)</div>
+        <select class="ig-input" id="dim-luz" onchange="calcDimEstructural()" style="font-family:var(--mono);font-size:11px;padding:6px;">
+          <option value="la">El Largo — viguetas paralelas al Largo</option>
+          <option value="lb">El Ancho — viguetas paralelas al Ancho</option>
+        </select></div>
       ${ig('dim-sep','Separación entre viguetas (m)','0.50')}
       ${ig('dim-ml','Espesor capa de compresión (m)','0.05','0.01')}
       ${ig('dim-cant-elem','Cantidad de paños','1','1')}
@@ -4538,8 +4563,10 @@ function calcDimLosaVigueta() {
   const sep   = num(g('dim-sep')?.value) || 0.50;
   const espCC = num(g('dim-ml')?.value) || 0.05;
   const cantP = num(g('dim-cant-elem')?.value) || 1;
+  const luzAncho = g('dim-luz')?.value === 'lb';   // luz = Ancho: las viguetas corren al Ancho y se reparten a lo largo del Largo
+  const luzM = luzAncho ? ancho : largo, ladoSin = luzAncho ? largo : ancho;
   const m2 = largo * ancho * cantP;
-  const cantViguetas = largo > 0 ? Math.ceil(ancho / sep) * cantP : 0;
+  const cantViguetas = largo > 0 ? Math.ceil(ladoSin / sep) * cantP : 0;
   const cantBovedillas = largo > 0 ? Math.round(m2 * 5.6) : 0; // ~5.6 u/m² estándar
   const m3Horm = m2 * espCC; // capa de compresión
   const preview = g('arm-preview');
@@ -4547,7 +4574,7 @@ function calcDimLosaVigueta() {
     let html = '';
     if (m2 > 0) {
       html += `<b>Superficie:</b> ${m2.toFixed(2)} m²<br>`;
-      html += `<b>Viguetas:</b> ~${cantViguetas} u (sep. ${sep}m)<br>`;
+      html += `<b>Viguetas:</b> ~${cantViguetas} u de ${luzM} m de luz (sep. ${sep}m)<br>`;
       html += `<b>Bovedillas:</b> ~${cantBovedillas} u (~5.6/m²)<br>`;
       html += `<b>Hº capa compresión:</b> ${m3Horm.toFixed(3)} m³ (esp. ${espCC}m)<br>`;
     }
@@ -4560,7 +4587,7 @@ function calcDimLosaVigueta() {
   if (m2 > 0) {
     window._armResult = { m3: +m2.toFixed(2), resumen: `${cantP > 1 ? cantP + ' paños · ' : ''}${largo}×${ancho}m · sep ${sep}m · CC ${espCC}m` };
     window._armTipo = 'losa_vigueta';
-    window._armDims = { largo, ancho, sep, espCC, cantElem: cantP };
+    window._armDims = { largo, ancho, sep, espCC, cantElem: cantP, luz: luzAncho ? 'lb' : 'la' };
   }
 }
 
@@ -4970,7 +4997,7 @@ function nervModalHTML(pfx, igf, onch) {
       ${igf('dim-la','Largo del paño (m)')}
       ${igf('dim-lb','Ancho del paño (m)')}
       ${igf('dim-cant-elem','Paños iguales a este','1','1')}
-      ${sel('nv-dir','Sentido de los nervios en el paño',[['1','Un sentido — paralelos al Largo'],['1a','Un sentido — paralelos al Ancho'],['2','Dos sentidos (cuadrícula)']],'1')}
+      ${sel('nv-dir','Sentido de los nervios = luz entre apoyos',[['1','Un sentido — nervios paralelos al Largo (luz = Largo)'],['1a','Un sentido — nervios paralelos al Ancho (luz = Ancho)'],['2','Dos sentidos (cuadrícula, apoyada en los 4 lados)']],'1')}
       ${sel('nv-sis','Sistema',[['rec','Casetón recuperable alquilado'],['prop','Casetón recuperable propio (sin costo)'],['eps','Telgopor perdido (EPS)']],'rec')}
       ${sel('nv-cas','Casetón / molón',[['40','Casetón 40 × 40 cm'],['60','Casetón 60 × 60 cm'],['80','Casetón 80 × 80 cm'],['m4030','Molón 40 × 30 × 25 cm'],['m4040','Molón 40 × 40 × 30 cm'],['mx','Molón — otra medida']],'60')}
       <div id="${pfx}nv-g-mx" style="display:none">
@@ -5390,6 +5417,7 @@ async function saveMedicion(keepOpen) {
     const extras2 = [];
     if (d.sep > 0) extras2.push(`iSep:${d.sep}`);
     if (d.espCC > 0) extras2.push(`iEspCC:${d.espCC}`);
+    if (d.luz === 'lb') extras2.push('iLuz:lb');
     if (d.cantElem > 1) extras2.push(`iCant:${d.cantElem}`);
     if (d.nv) { extras2.push(`nv:${d.nv}`); extras2.push(`res:${d.resumen}`); }
     if (d.panos && d.panos.length > 1) { extras2.push(`pn:${encodeURIComponent(JSON.stringify(d.panos))}`); if (xhMlStr(d.xhMl)) extras2.push(`xhMl:${xhMlStr(d.xhMl)}`); }
@@ -5815,6 +5843,11 @@ function _buildEditDimsWrap(coef, wrap) {
       </div>
       ${ige('dim-la','Largo del paño (m)')}
       ${ige('dim-lb','Ancho del paño (m)')}
+      <div class="ig-item"><div class="ig-label">Luz (entre apoyos)</div>
+        <select class="ig-input" id="e-dim-luz" onchange="calcEditDimEstructural()" style="font-family:var(--mono);font-size:11px;padding:6px;">
+          <option value="la">El Largo — viguetas paralelas al Largo</option>
+          <option value="lb">El Ancho — viguetas paralelas al Ancho</option>
+        </select></div>
       ${ige('dim-sep','Separación entre viguetas (m)','0.50')}
       ${ige('dim-ml','Espesor capa de compresión (m)','0.05','0.01')}
       ${ige('dim-cant-elem','Cantidad de paños','1','1')}
@@ -5900,7 +5933,7 @@ function renderEditArmDiagrama() {
   const g = id => num(document.getElementById('e-' + id)?.value);
   const v = {
     la: g('dim-la'), lb: g('dim-lb'), ml: g('dim-ml'), sep: g('dim-sep'), sep2: g('dim-sep2'),
-    sepX: g('dim-sep'), sepY: g('dim-sep2'),
+    sepX: g('dim-sep'), sepY: g('dim-sep2'), luz: document.getElementById('e-dim-luz')?.value || 'la',
     np: g('dim-np') || 0, ns: g('dim-ns') || 0, ni: g('dim-ni') || 0, anc: g('dim-anc'),
     diamSup: document.getElementById('e-dim-diam-sup')?.value || '', diamEst: document.getElementById('e-dim-diam-est')?.value || '',
     diam: document.getElementById('e-dim-diam-ppal')?.value || document.getElementById('e-dim-hierro-diam')?.value || 'MAT-003',
@@ -5946,19 +5979,21 @@ function calcEditDimEstructural() {
   else if (tipo === 'losa_vigueta') {
     const largo = g('dim-la'), ancho = g('dim-lb'), sep = g('dim-sep') || 0.50;
     const espCC = g('dim-ml') || 0.05, cantP = g('dim-cant-elem') || 1;
+    const luzAncho = document.getElementById('e-dim-luz')?.value === 'lb';
+    const luzM = luzAncho ? ancho : largo, ladoSin = luzAncho ? largo : ancho;
     const m2 = largo * ancho * cantP;
-    const cantViguetas = largo > 0 ? Math.ceil(ancho / sep) * cantP : 0;
+    const cantViguetas = largo > 0 ? Math.ceil(ladoSin / sep) * cantP : 0;
     const cantBovedillas = largo > 0 ? Math.round(m2 * 5.6) : 0;
     const m3Horm = m2 * espCC;
     const preview = document.getElementById('e-arm-preview');
     const res = document.getElementById('e-dim-res');
     if (m2 > 0) {
-      if (preview) preview.innerHTML = `<b>Superficie:</b> ${m2.toFixed(2)} m² (${cantP} paño${cantP>1?'s':''})<br><b>Viguetas:</b> ${cantViguetas} u (sep ${sep}m)<br><b>Bovedillas:</b> ~${cantBovedillas} u<br><b>Hº capa compresión:</b> ${m3Horm.toFixed(3)} m³ (esp ${espCC}m)`;
+      if (preview) preview.innerHTML = `<b>Superficie:</b> ${m2.toFixed(2)} m² (${cantP} paño${cantP>1?'s':''})<br><b>Viguetas:</b> ${cantViguetas} u de ${luzM} m de luz (sep ${sep}m)<br><b>Bovedillas:</b> ~${cantBovedillas} u<br><b>Hº capa compresión:</b> ${m3Horm.toFixed(3)} m³ (esp ${espCC}m)`;
       if (res) res.value = +m2.toFixed(2);
       document.getElementById('edit-med-cant').value = +m2.toFixed(2);
     } else { if (preview) preview.textContent = ''; }
     window._editArmResult = null;
-    window._editArmDims = { largo, ancho, sep, espCC, cantElem: cantP };
+    window._editArmDims = { largo, ancho, sep, espCC, cantElem: cantP, luz: luzAncho ? 'lb' : 'la' };
     return;
   }
   else if (tipo === 'losa_nervurada') {
@@ -6311,6 +6346,8 @@ function openEditMed(medId) {
         // Losa vigueta/nervurada: espesor capa compresión
         if (armData.iEspCC && document.getElementById('e-dim-ml'))
           document.getElementById('e-dim-ml').value = armData.iEspCC;
+        if (armData.iLuz && document.getElementById('e-dim-luz'))
+          document.getElementById('e-dim-luz').value = armData.iLuz;
         if (skipCalcPrefill) {
           const pv = document.getElementById('e-arm-preview');
           if (pv) pv.textContent = 'Las dimensiones del texto no coinciden con la cantidad cargada — ajustá algún campo para recalcular (la cantidad no se modificó)';
@@ -6530,7 +6567,7 @@ async function saveEditMed() {
 
   // Reconstruir descripción con datos de armadura (como saveMedicion)
   // 1) Quitar pipe-data anterior de la descripción
-  const armKeys = ['est:','ppal:','sup:','inf:','x:','y:','ref:','refDiam:','mlTotal:','barras:','armTipo:','hierroDiam:','diamPpal:','diamY:','m2Malla:','cantHojas:','mallaTipo:','res:','iSep:','iSep2:','iNp:','iNs:','iNi:','iCant:','iRefMl:','iRefLargo:','iRefSep:','armDef:','iEspCC:','nv:','esc:','iLa:','iLb:','iMl:','iE:','iBw:','iD:','iN8:','iNd:','sec:','diamSec:','diamEst:','iAla:','iNAla:','diamSup:','iAnc:','xh:','xhMl:','pn:','refXd:'];
+  const armKeys = ['est:','ppal:','sup:','inf:','x:','y:','ref:','refDiam:','mlTotal:','barras:','armTipo:','hierroDiam:','diamPpal:','diamY:','m2Malla:','cantHojas:','mallaTipo:','res:','iSep:','iSep2:','iNp:','iNs:','iNi:','iCant:','iRefMl:','iRefLargo:','iRefSep:','armDef:','iEspCC:','iLuz:','nv:','esc:','iLa:','iLb:','iMl:','iE:','iBw:','iD:','iN8:','iNd:','sec:','diamSec:','diamEst:','iAla:','iNAla:','diamSup:','iAnc:','xh:','xhMl:','pn:','refXd:'];
   const pipeIdx = newDesc.lastIndexOf(' | ');
   if (pipeIdx >= 0) {
     const tail = newDesc.slice(pipeIdx + 3);
@@ -6597,6 +6634,7 @@ async function saveEditMed() {
       const extras2 = [];
       if (d.sep > 0) extras2.push(`iSep:${d.sep}`);
       if (d.espCC > 0) extras2.push(`iEspCC:${d.espCC}`);
+      if (d.luz === 'lb') extras2.push('iLuz:lb');
       if (d.cantElem > 1) extras2.push(`iCant:${d.cantElem}`);
       if (d.nv) { extras2.push(`nv:${d.nv}`); extras2.push(`res:${d.resumen}`); }
       if (d.panos && d.panos.length > 1) { extras2.push(`pn:${encodeURIComponent(JSON.stringify(d.panos))}`); if (xhMlStr(d.xhMl)) extras2.push(`xhMl:${xhMlStr(d.xhMl)}`); }
