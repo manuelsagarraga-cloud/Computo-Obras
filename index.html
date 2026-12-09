@@ -1484,7 +1484,7 @@ function togglePass() {
   else { p.type = 'password'; e.textContent = '👁'; }
 }
 
-const APP_BUILD = '2026-12-09.1';
+const APP_BUILD = '2026-12-09.2';
 console.log('Cómputo de Obras — build', APP_BUILD);
 document.addEventListener('DOMContentLoaded',()=>{const b=document.getElementById('app-build-label');if(b)b.textContent='build '+APP_BUILD;});
 // Red de seguridad: ninguna promesa sin capturar puede dejar el spinner colgado
@@ -3467,8 +3467,10 @@ function calcArmadura(tipo, dims) {
 
   else if (tipo === 'zapata_puntual') {
     // Parrilla en dos direcciones
+    // sep = separación de los hierros X (paralelos al Ancho); sepY = la de los Y (paralelos al Largo). Sin sepY propia usa la de X.
+    const sepYp = dims.sepY > 0 ? dims.sepY : sep;
     const cantX = Math.ceil(largo / sep) + 1;
-    const cantY = Math.ceil(ancho / sep) + 1;
+    const cantY = Math.ceil(ancho / sepYp) + 1;
     const longX = ancho + ANCLAJE*2;
     const longY = largo + ANCLAJE*2;
     const mlX = cantX * longX * cant;
@@ -3480,7 +3482,7 @@ function calcArmadura(tipo, dims) {
       mlX: +mlX.toFixed(3),
       mlY: +mlY.toFixed(3),
       cantX: cantX * cant, cantY: cantY * cant,
-      resumen: `${cant}u × ${ancho}×${largo}×${alto}m | parrilla c/${sep*100}cm`
+      resumen: `${cant}u × ${ancho}×${largo}×${alto}m | parrilla c/${+(sep*100).toFixed(1)}${sepYp !== sep ? '×' + +(sepYp*100).toFixed(1) : ''}cm`
     };
   }
 
@@ -3627,7 +3629,7 @@ const _COLOR_CAMPOS = {
   viga:              { 'dim-ni':_cMain, 'dim-diam-ppal':_cMain, 'dim-ns':_cRef, 'dim-sep':_cEst, 'dim-diam-est':_cEst },
   zapata:            { 'dim-np':_cMain, 'dim-diam-ppal':_cMain, 'dim-sep':_cEst, 'dim-diam-sec':_cEst, 'dim-ala':_cEst, 'dim-nala':_cEst },
   zapata_excentrica: { 'dim-np':_cMain, 'dim-nd':_cMain, 'dim-n8':_cRef, 'dim-sep':_cEst, 'dim-diam-sec':_cEst, 'dim-ala':_cEst, 'dim-nala':_cEst },
-  zapata_puntual:    { 'dim-sep':_cMain, 'dim-diam-ppal':_cMain, 'dim-hierro-diam':_cMain },
+  zapata_puntual:    { 'dim-sep':_cMain, 'dim-sep2':_cRef, 'dim-diam-ppal':_cMain, 'dim-hierro-diam':_cMain },
   tabique_hormigon:  { 'dim-sep':_cMain, 'dim-sep2':_cRef, 'dim-hierro-diam':_cMain },
   pozo:              { 'dim-np':_cMain, 'dim-diam-ppal':_cMain, 'dim-hierro-diam':_cMain, 'dim-sep':_cEst, 'dim-diam-est':_cEst },
   platea:            { 'dim-sep':_cMain, 'dim-sep2':_cRef, 'dim-diam-ppal':_cMain, 'dim-hierro-diam':_cMain, 'dim-ref-ml':_cRef, 'dim-ref-largo':_cRef, 'dim-ref-sep':_cRef, 'dim-ref-diam':_cRef },
@@ -3866,7 +3868,7 @@ function armDiagramaSVG(tipo, v) {
     const Aw = v.la || 1.2, Lg = v.lb || 1.2, Al = v.ml || 0.4, sep = v.sep || 0.2;
     const sc = Math.min(160/Aw, 150/Lg), w = Aw*sc, h = Lg*sc, px = 30, py = 40;
     b += _S.rect(px, py, w, h, _cHor, 'var(--bg)');
-    const nx = Math.min(Math.ceil(Lg/sep)+1, 14), ny = Math.min(Math.ceil(Aw/sep)+1, 14);
+    const nx = Math.min(Math.ceil(Lg/sep)+1, 14), ny = Math.min(Math.ceil(Aw/(v.sep2 || sep))+1, 14);
     for (let i = 0; i < nx; i++) { const y = py+6+i*((h-12)/Math.max(1,nx-1)); b += _S.line(px+6, y, px+w-6, y, _cMain, 1.4); }
     for (let i = 0; i < ny; i++) { const x = px+6+i*((w-12)/Math.max(1,ny-1)); b += _S.line(x, py+6, x, py+h-6, _cRef, 1.4); }
     b += _S.rect(px+w/2-10, py+h/2-10, 20, 20, _cHor, 'var(--bg)', 1.2, '3 2');
@@ -4069,7 +4071,7 @@ function renderArmDiagrama() {
     refMl: g('dim-ref-ml'), refLargo: g('dim-ref-largo'), refSep: g('dim-ref-sep'), cod: coef.cod,
     ne: g('dim-cant-elem') || 1, nz: g('dim-cant') || 1, vacios: _vaciosForm('')
   };
-  if (tipo === 'zapata_puntual') { v.sep = g('dim-sep') || 0.2; }
+  if (tipo === 'zapata_puntual') { v.sep = g('dim-sep') || 0.2; v.sep2 = g('dim-sep2') || v.sep; }
   if (tipo === 'losa_nervurada') v.nv = nervLeerUI(cont.id === 'e-arm-diagrama' ? 'e-' : '');
   if (tipo === 'zapata_excentrica') v.exc = dimsZapataExcentrica('');
   Object.assign(v, armExtrasUI(''));
@@ -4292,7 +4294,8 @@ function onTareaChange() {
       ${ig('dim-la','Ancho (m)')}
       ${ig('dim-lb','Largo (m)')}
       ${ig('dim-ml','Alto (m)')}
-      ${ig('dim-sep','Sep. hierros (m)','0.20')}
+      ${ig('dim-sep','Sep. hierros X (m)','0.20')}
+      ${ig('dim-sep2','Sep. hierros Y (m)','0.20')}
       ${ig('dim-cant', esCabezal(coef.cod) ? 'Cantidad de cabezales' : 'Cantidad de zapatas','1','1')}
       <div class="ig-item" style="grid-column:1/-1;">
         <div class="ig-label">Resultado calculado</div>
@@ -5239,7 +5242,7 @@ function calcDimEstructural() {
   if (tipo === 'columna') dims = { diamEst:document.getElementById('dim-diam-est')?.value||'MAT-001', ladoA:g('dim-la'), ladoB:g('dim-lb'), ml:g('dim-ml'), sepEst:g('dim-sep')||0.25, cantPpal:g('dim-np')||4, diamPpal:document.getElementById('dim-diam-ppal')?.value||'MAT-003', cantElem:g('dim-cant-elem')||1 };
   else if (tipo === 'viga') dims = { diamEst:document.getElementById('dim-diam-est')?.value||'MAT-001', ladoA:g('dim-la'), ladoB:g('dim-lb'), ml:g('dim-ml'), sepEst:g('dim-sep')||0.25, cantSup:g('dim-ns')||2, cantInf:g('dim-ni')||2, diamPpal:document.getElementById('dim-diam-ppal')?.value||'MAT-003', diamSup:document.getElementById('dim-diam-sup')?.value||'MAT-002', anc:g('dim-anc'), cantElem:g('dim-cant-elem')||1, xh: xhLeer('') };
   else if (tipo === 'zapata') dims = dimsZapataCorrida('');
-  else if (tipo === 'zapata_puntual') dims = { ancho:g('dim-la'), largo:g('dim-lb'), alto:g('dim-ml'), sep:g('dim-sep')||0.20, cant:g('dim-cant')||1 };
+  else if (tipo === 'zapata_puntual') dims = { ancho:g('dim-la'), largo:g('dim-lb'), alto:g('dim-ml'), sep:g('dim-sep')||0.20, sepY:g('dim-sep2')||g('dim-sep')||0.20, cant:g('dim-cant')||1 };
   else if (tipo === 'zapata_excentrica') dims = dimsZapataExcentrica('');
   else if (tipo === 'tabique_hormigon') {
     const armTipo = document.getElementById('dim-arm-tipo')?.value || 'hierros';
@@ -5683,7 +5686,8 @@ function _buildEditDimsWrap(coef, wrap) {
       ${ige('dim-la','Ancho (m)')}
       ${ige('dim-lb','Largo (m)')}
       ${ige('dim-ml','Alto (m)')}
-      ${ige('dim-sep','Sep. hierros (m)','0.20')}
+      ${ige('dim-sep','Sep. hierros X (m)','0.20')}
+      ${ige('dim-sep2','Sep. hierros Y (m)','0.20')}
       ${ige('dim-cant', esCabezal(coef.cod) ? 'Cantidad de cabezales' : 'Cantidad de zapatas','1','1')}
       ${previewBlock}`;
   }
@@ -5876,7 +5880,7 @@ function renderEditArmDiagrama() {
   };
   const medEd = (typeof editingMedId !== 'undefined' && editingMedId) ? meds.find(m => m.id === editingMedId) : null;
   v.armDef = !!medEd && /armDef\s*:\s*import/.test(medEd.desc || medEd.descripcion || '');
-  if (tipo === 'zapata_puntual') { v.sep = g('dim-sep') || 0.2; }
+  if (tipo === 'zapata_puntual') { v.sep = g('dim-sep') || 0.2; v.sep2 = g('dim-sep2') || v.sep; }
   if (tipo === 'losa_nervurada') v.nv = nervLeerUI(cont.id === 'e-arm-diagrama' ? 'e-' : '');
   if (tipo === 'zapata_excentrica') v.exc = dimsZapataExcentrica('e-');
   Object.assign(v, armExtrasUI('e-'));
@@ -5898,7 +5902,7 @@ function calcEditDimEstructural() {
   if (tipo === 'columna') dims = { diamEst:document.getElementById('e-dim-diam-est')?.value||'MAT-001', ladoA:g('dim-la'), ladoB:g('dim-lb'), ml:g('dim-ml'), sepEst:g('dim-sep')||0.25, cantPpal:g('dim-np')||4, diamPpal:document.getElementById('e-dim-diam-ppal')?.value||'MAT-003', cantElem:g('dim-cant-elem')||1 };
   else if (tipo === 'viga') dims = { diamEst:document.getElementById('e-dim-diam-est')?.value||'MAT-001', ladoA:g('dim-la'), ladoB:g('dim-lb'), ml:g('dim-ml'), sepEst:g('dim-sep')||0.25, cantSup:g('dim-ns')||2, cantInf:g('dim-ni')||2, diamPpal:document.getElementById('e-dim-diam-ppal')?.value||'MAT-003', diamSup:document.getElementById('e-dim-diam-sup')?.value||'MAT-002', anc:g('dim-anc'), cantElem:g('dim-cant-elem')||1, xh: xhLeer('e-') };
   else if (tipo === 'zapata') dims = dimsZapataCorrida('e-');
-  else if (tipo === 'zapata_puntual') dims = { ancho:g('dim-la'), largo:g('dim-lb'), alto:g('dim-ml'), sep:g('dim-sep')||0.20, cant:g('dim-cant')||1 };
+  else if (tipo === 'zapata_puntual') dims = { ancho:g('dim-la'), largo:g('dim-lb'), alto:g('dim-ml'), sep:g('dim-sep')||0.20, sepY:g('dim-sep2')||g('dim-sep')||0.20, cant:g('dim-cant')||1 };
   else if (tipo === 'zapata_excentrica') dims = dimsZapataExcentrica('e-');
   else if (tipo === 'tabique_hormigon') {
     const armTipo = document.getElementById('e-dim-arm-tipo')?.value || 'hierros';
