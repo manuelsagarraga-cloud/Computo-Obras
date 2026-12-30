@@ -1484,7 +1484,7 @@ function togglePass() {
   else { p.type = 'password'; e.textContent = '👁'; }
 }
 
-const APP_BUILD = '2026-12-30.3';
+const APP_BUILD = '2026-12-30.4';
 console.log('Cómputo de Obras — build', APP_BUILD);
 document.addEventListener('DOMContentLoaded',()=>{const b=document.getElementById('app-build-label');if(b)b.textContent='build '+APP_BUILD;});
 // Red de seguridad: ninguna promesa sin capturar puede dejar el spinner colgado
@@ -4560,7 +4560,7 @@ function onTareaChange() {
       window._hormigonOriginalMatRef = null;
     }
   } else if (hoAdmitePedido(coef)) {
-    wrap.insertAdjacentHTML('beforeend', hoPedidoHTML('', ''));
+    wrap.insertAdjacentHTML('beforeend', hoPedidoHTML('', '', coef));
     window._hormigonOriginalMatRef = HO_PEDIDO;
   } else {
     window._hormigonOriginalMatRef = null;
@@ -4802,29 +4802,42 @@ function hoEsInsitu(coef, med) {
 // Reemplaza el hormigón elaborado de la tarea por cemento + arena + granza cuando la medición es in situ
 function matsConHoInsitu(coef, med, coefMats) {
   const ped = hoPedidoMat(coef, med);
-  if (ped) return [{ matRef: ped.nombre, coef: 1, un: 'm³', divisor: 1, unComercial: 'm³' }];
+  if (ped) return [{ matRef: ped.nombre, coef: hoPedidoFactor(coef), un: 'm³', divisor: 1, unComercial: 'm³' }, ...coefMats.filter(cm => !HO_MEZCLA.test(cm.matRef || ''))];
   if (!hoEsInsitu(coef, med)) return coefMats;
   return coefMats.flatMap(cm => esHormigonElegible(cm.matRef) ? hoInsituMix().map(x => ({ ...x, coef: num(x.coef) * num(cm.coef) })) : [cm]);
 }
-// ── Hormigón de pendiente (9.6) pedido a planta ──
-// Al revés que arriba: la tarea es in situ (cemento + cal + perlita) y la medición puede pedir el hormigón hecho.
-// Se guarda en mat_overrides como { "HO_PEDIDO": id del material }; sin eso, sigue in situ. 1 m³ por m³.
+// ── Hormigón elaborado (pedido a planta) en las tareas in situ ──
+// La tarea computa la mezcla (cemento, cal, arena, granza, perlita…) y la medición puede pedir el hormigón hecho.
+// Se guarda en mat_overrides como { "HO_PEDIDO": id del material }; sin eso, sigue in situ.
+// Reemplaza solo la mezcla: alambre, hidrófugo y armadura quedan. Vale para toda tarea en m³ con cemento y áridos (1 m³ por m³).
 const HO_PEDIDO = 'HO_PEDIDO';
-function hoAdmitePedido(coef) { return !!coef && tipoEstructural(coef.cod) === 'cubierta_alivianado'; }
+const HO_MEZCLA = /^(cemento|cal |arena|granza|piedra partida 6|cascote|perlita)/i;
+// m³ de hormigón por unidad cuando no es 1: ciclópeo (el resto es piedra bola; 175 kg de cemento / 300 por m³), vereda de 8 cm, piso de concreto de 4 cm
+const HO_FACTOR = { '3.7': 0.58, '17.4': 0.08, '11.6': 0.04 };
+function hoPedidoFactor(coef) {
+  if (!coef) return 0;
+  let ms = [];
+  try { ms = Array.isArray(coef.mats) ? coef.mats : JSON.parse(coef.mats || '[]'); } catch (e) { return 0; }
+  const tiene = re => ms.some(m => re.test(m.matRef || ''));
+  if (tiene(/^hormig[oó]n/i) || !tiene(/^cemento/i) || !tiene(/^(arena|granza|piedra partida 6|cascote|perlita)/i)) return 0;
+  return HO_FACTOR[String(coef.cod)] || (String(coef.unidad || '').toLowerCase().replace('³', '3') === 'm3' ? 1 : 0);
+}
+function hoAdmitePedido(coef) { return hoPedidoFactor(coef) > 0; }
 function hoPedidoMat(coef, med) {
   const id = hoAdmitePedido(coef) && med && med.mat_overrides && med.mat_overrides[HO_PEDIDO];
   return id ? matsEmpresa().find(m => m.id === id) || null : null;
 }
-function hoPedidoHTML(pfx, selId) {
+function hoPedidoHTML(pfx, selId, coef) {
+  const pend = tipoEstructural(coef.cod) === 'cubierta_alivianado' ? 1 : -1, liv = m => /pendiente|alivian/i.test(m.nombre) ? 1 : 0;   // en pendiente, los livianos primero; en el resto, al final
   const ops = matsEmpresa().filter(m => esHormigonElegible(m.nombre))
-    .sort((a, b) => /pendiente|alivian/i.test(b.nombre) - /pendiente|alivian/i.test(a.nombre) || a.nombre.localeCompare(b.nombre));
+    .sort((a, b) => pend * (liv(b) - liv(a)) || a.nombre.localeCompare(b.nombre));
   return `<div style="grid-column:1/-1;margin-top:8px;border-top:1px solid var(--border);padding-top:8px;">
     <div class="ig-label" style="margin-bottom:4px;">Tipo de hormigón</div>
     <select class="ig-input" id="${pfx}sel-hormigon-tipo" style="font-family:var(--mono);font-size:11px;padding:6px;max-width:380px;">
-      <option value="">In situ (los materiales de la tarea)</option>
-      ${ops.map(h => `<option value="${h.id}" ${h.id === selId ? 'selected' : ''}>Pedido: ${_escH(h.nombre)}${num(h.precio) > 0 ? '' : ' (sin precio)'}</option>`).join('')}
+      <option value="">In situ (mezcla en obra)</option>
+      ${ops.map(h => `<option value="${h.id}" ${h.id === selId ? 'selected' : ''}>${_escH(h.nombre)}${num(h.precio) > 0 ? '' : ' (sin precio)'}</option>`).join('')}
     </select>
-    <div style="font-size:9px;color:var(--tx3);margin-top:3px;">Pedido: 1 m³ de hormigón por m³ medido, en lugar de cemento, cal y perlita.</div>
+    <div style="font-size:9px;color:var(--tx3);margin-top:3px;">Si elegís uno elaborado: ${String(hoPedidoFactor(coef)).replace('.', ',')} m³ por ${_escH(coef.unidad)} medido, en lugar de la mezcla (cemento, áridos, cal).</div>
   </div>`;
 }
 function hoInsituOption(coef, sel) {
@@ -6208,7 +6221,7 @@ function _buildEditDimsWrap(coef, wrap) {
     }
   } else if (hoAdmitePedido(coef)) {
     const med = editingMedId ? meds.find(m => m.id === editingMedId) : null;
-    wrap.insertAdjacentHTML('beforeend', hoPedidoHTML('e-', (hoPedidoMat(coef, med) || {}).id));
+    wrap.insertAdjacentHTML('beforeend', hoPedidoHTML('e-', (hoPedidoMat(coef, med) || {}).id, coef));
     window._editHormigonOriginalMatRef = HO_PEDIDO;
   } else {
     window._editHormigonOriginalMatRef = null;
@@ -6878,7 +6891,7 @@ async function saveEditMed() {
   }
   // Contrapiso / carpeta: malla según la superficie cargada
   const mSelE = document.getElementById('e-dim-malla-tipo');
-  if (mSelE && mSelE.value) {
+  if (mSelE && mSelE.value && document.getElementById('e-dim-a')) {   // los muros de Hº usan el mismo id de malla, pero no tienen superficie: no se bloquean
     const m2E = num(document.getElementById('e-dim-a')?.value);
     if (!(m2E > 0)) { notif('Completá la superficie (m²) para calcular la malla'); return; }
     const mx = contraMallaExtras(m2E, 'e-dim-malla-tipo');
