@@ -1144,7 +1144,7 @@ tr.arm-def-row td:first-child{box-shadow:inset 3px 0 0 #f0a020;}
           </div>
           <div style="background:var(--bg);border-radius:4px;padding:10px 14px;border:1px solid var(--border);">
             <div style="font-size:10px;font-weight:600;color:var(--tx3);margin-bottom:4px;">CRITERIOS DE CÁLCULO (CHANDÍAS)</div>
-            <div style="font-size:11px;color:var(--tx2);line-height:1.7;">Recubrimiento 2,5 cm · pata de anclaje 25 cm por extremo · empalme 0,60 m si la barra supera 12 m · vigas, losas y plateas: hierro = luz + luz/6 · estribo = perímetro + 12,5 cm · alambre 0,03 kg/ml. Zapatas corridas y media zapata: sin estribos, principales longitudinales y secundarios transversales = ancho útil + alas.</div>
+            <div style="font-size:11px;color:var(--tx2);line-height:1.7;">Recubrimiento 2,5 cm · pata de anclaje 25 cm por extremo · empalme 0,60 m si la barra supera 12 m · vigas, losas y plateas: hierro = luz + luz/6 · estribo = perímetro + 12,5 cm · alambre 10 kg por tonelada de hierro. Zapatas corridas y media zapata: sin estribos, principales longitudinales y secundarios transversales = ancho útil + alas.</div>
           </div>
           <div style="background:var(--bg);border-radius:4px;padding:10px 14px;border:1px solid var(--border);">
             <div style="font-size:10px;font-weight:600;color:var(--tx3);margin-bottom:4px;">TIPO DE HORMIGÓN</div>
@@ -1485,7 +1485,7 @@ function togglePass() {
   else { p.type = 'password'; e.textContent = '👁'; }
 }
 
-const APP_BUILD = '2026-12-30.6';
+const APP_BUILD = '2026-12-30.7';
 console.log('Cómputo de Obras — build', APP_BUILD);
 document.addEventListener('DOMContentLoaded',()=>{const b=document.getElementById('app-build-label');if(b)b.textContent='build '+APP_BUILD;});
 // Red de seguridad: ninguna promesa sin capturar puede dejar el spinner colgado
@@ -2642,7 +2642,8 @@ function computeObra(obraId) {
     const coefMats = Array.isArray(coef.mats) ? coef.mats : (typeof coef.mats === 'string' ? JSON.parse(coef.mats||'[]') : []);
     // mat_overrides: { "nombre_original": "id_seleccionado" }
     const overrides = (med.mat_overrides && typeof med.mat_overrides === 'object') ? med.mat_overrides : {};
-    const matItems = (vigActivo(coef, med) ? [] : matsConHoInsitu(coef, med, coefMats)).map(cm => {
+    const kgFe = kgHierroMed(med, coef);
+    const matItems = (vigActivo(coef, med) ? [] : matsConHoInsitu(coef, med, coefMats)).filter(cm => !(kgFe > 0 && _esAlambreAtar(cm.matRef))).map(cm => {
       let mat;
       let matNombre = cm.matRef;
       // Si hay un override para este material, usar el material alternativo
@@ -2694,10 +2695,10 @@ function computeObra(obraId) {
           matFound: true
         });
       }
-      // Alambre negro para ataduras (0.05 kg por ml)
+      // Alambre negro para ataduras
       const alambre = findMat('Alambre negro nº17');
       if (alambre && mlTotal > 0) {
-        const kgAlambre = +(mlTotal * 0.05).toFixed(2);
+        const kgAlambre = +(kgFe * ALAMBRE_KG_POR_KG).toFixed(2);
         matItems.push({
           nombre: alambre.nombre || 'Alambre negro nº17',
           unidad: 'kg', unComercial: 'kg', divisor: 1,
@@ -2828,7 +2829,7 @@ function computeObra(obraId) {
       const alMat = findMat('Alambre negro nº17');
       const mlTot = num(armData.est||0) + num(armData.sec||0) + num(armData.ppal||0) + num(armData.sup||0) + num(armData.inf||0) + num(armData.ref||0) + num(armData.x||0) + num(armData.y||0) + mlXhTot;
       if (alMat && mlTot > 0) {
-        const kgAl = +(mlTot * 0.03).toFixed(2);
+        const kgAl = +(kgFe * ALAMBRE_KG_POR_KG).toFixed(2);
         matItems.push({ nombre: alMat.nombre||'Alambre negro nº17', unidad: 'kg', unComercial: 'kg', divisor: 1,
           cantidadBase: kgAl, cantidadComercial: kgAl,
           precioUnit: alMat.precio, subtotal: kgAl * alMat.precio, matFound: true });
@@ -3475,10 +3476,13 @@ function calcArmadura(tipo, dims) {
     // sep = separación de los hierros X (paralelos al Ancho); sepY = la de los Y (paralelos al Largo). Sin sepY propia usa la de X.
     const sepYp = dims.sepY > 0 ? dims.sepY : sep;
     const diamYp = dims.diamY || diamPpal;   // sin Ø propio para Y: el mismo que X (como antes)
-    const cantX = Math.ceil(largo / sep) + 1;
-    const cantY = Math.ceil(ancho / sepYp) + 1;
-    const longX = ancho + ANCLAJE*2;
-    const longY = largo + ANCLAJE*2;
+    // Barra = lado − recubrimientos + una pata por extremo; la pata no puede pasar la altura útil de la base
+    const uAn = Math.max(0, ancho - rec2), uLa = Math.max(0, largo - rec2);
+    const pata = Math.min(ANCLAJE, Math.max(0, alto - rec2));
+    const cantX = Math.ceil(uLa / sep - 1e-9) + 1;
+    const cantY = Math.ceil(uAn / sepYp - 1e-9) + 1;
+    const longX = uAn + pata*2;
+    const longY = uLa + pata*2;
     const mlX = cantX * longX * cant;
     const mlY = cantY * longY * cant;
     const m3unit = ancho * largo * alto;
@@ -3536,7 +3540,7 @@ function calcArmadura(tipo, dims) {
   }
 
   else if (tipo === 'pozo') {
-    const diam_int = ladoA - rec2*2;
+    const diam_int = ladoA - rec2;
     const perimEst = Math.PI * diam_int;
     const cantEst = Math.ceil(ml / sepEst) + 1;
     const mlEst = cantEst * (perimEst + 0.125);
@@ -3915,9 +3919,9 @@ function armDiagramaSVG(tipo, v) {
       b += _S.text(cx0+cw+6, cy0+ch+28, 'pilotes (aparte)', {c:'var(--tx3)',size:9});
     }
     b += _S.text(cx0+cw/2, cab ? cy0+ch+54 : cy0+ch+18, `${cab ? 'cabezal' : 'corte'} — ` + _E('dim-ml', `alto ${_fm(Al)} m`), {a:'middle',size:10,b:true});
-    b += _S.text(cx0+8, yb-ph-5, 'pata 25 cm', {c:_cMain,size:9});
+    b += _S.text(cx0+8, yb-ph-5, `pata ${_fm(Math.min(25, Math.max(0, Al*100 - 5)), 0)} cm`, {c:_cMain,size:9});
     b += _leyenda(30, Math.max(222, py+h+46), [{c:_cMain,t:`barras en X (${dl}) ` + _E('dim-sep', `c/${_fm(sep*100,0)} cm`) + ', con patas'},{c:_cRef,t:'barras en Y'}]);
-    notas = [`Parrilla en dos direcciones · barra = lado + <b>25 cm por extremo</b> de pata de anclaje · recubrimiento 2,5 cm`];
+    notas = [`Parrilla en dos direcciones · barra = lado − 2 × 2,5 cm de recubrimiento + <b>una pata por extremo</b> de 25 cm (o la altura útil de la base, si es menor)`];
     if (esCabezal(v.cod)) notas.push('Cabezal: une las cabezas de los pilotes con la columna. El hormigón y hierro de los pilotes van en su propio ítem (3.4 / 3.12)');
   }
 
@@ -4997,6 +5001,23 @@ function nervMatItems(coef, med, desp) {
 // Barras que se suman al elemento: cantidad × Ø × largo de cada barra (con ganchos), con una nota de dónde van.
 // En la descripción: xh:n*MAT-00X*largo*nota~…  y  xhMl:MAT-00X=ml~…  (ml ya multiplicados por elementos / paños)
 var XH_DIAMS = [['MAT-001','Ø6'],['MAT-002','Ø8'],['MAT-003','Ø10'],['MAT-004','Ø12'],['MAT-005','Ø16'],['MAT-006','Ø20']];
+// Alambre de atar: 10 kg por tonelada de hierro (Chandías, análisis 42). Se calcula con el hierro real de la medición y
+// reemplaza al alambre fijo por m³ de la tarea (antes se sumaban los dos y daba unos 80 kg por tonelada).
+const ALAMBRE_KG_POR_KG = 0.010;
+const _esAlambreAtar = nombre => /^alambre negro n[º°]\s*17/i.test(nombre || '');
+function kgHierroMed(med, coef) {
+  const a = {};
+  (med.desc || med.descripcion || '').split('|').forEach(p => { const [k, v] = p.split(':'); if (k && v) a[k.trim()] = v.trim(); });
+  const kg = (ml, cod) => num(ml) * (KG_ML[cod] || KG_ML['MAT-003']);
+  if (a.armTipo === 'hierros') return a.hierroDiam ? kg(a.mlTotal, a.hierroDiam) : 0;
+  if (a.armTipo) return 0;   // malla: queda el alambre de la tarea
+  const pp = a.diamPpal || 'MAT-003';
+  const xy = a.diamPpal || (['losa_maciza', 'platea'].includes(tipoEstructural(coef.cod)) ? 'MAT-002' : 'MAT-003');
+  let t = kg(a.est, a.diamEst || 'MAT-001') + kg(a.sec, a.diamSec || 'MAT-002') + kg(a.ppal, pp) + kg(a.sup, a.diamSup || pp) + kg(a.inf, pp)
+        + kg(a.ref, a.refDiam || 'MAT-003') + kg(a.x, xy) + kg(a.y, a.diamY || xy);
+  [a.xhMl, a.refXd].forEach(o => Object.entries(xhMlParse(o)).forEach(([cod, ml]) => { t += kg(ml, cod); }));
+  return t;
+}
 var KG_ML = { 'MAT-001':0.222, 'MAT-002':0.395, 'MAT-003':0.617, 'MAT-004':0.888, 'MAT-005':1.578, 'MAT-006':2.466 };
 function xhParse(str) {
   return String(str || '').split('~').map(t => { const [n, d, l, ...nt] = t.split('*');
@@ -5226,7 +5247,7 @@ function armDesgloseHTML(tipo, d, r) {
   }
   const mult = ['viga', 'columna'].includes(tipo) ? (num(d.cantElem) || 1) : 1;
   (d.xh || []).forEach((x, i) => { const ml = x.n * x.l * mult; kgTot += kg(ml, x.d); L.push('<b>Extra:</b> ' + xhDesgloseLineas([x], mult, 'elem.')[0]); });
-  if (kgTot > 0) L.push(`<b>Acero total ≈ ${f(kgTot, 0)} kg</b>${r.m3 > 0 ? ` (${f(kgTot / r.m3, 0)} kg/m³)` : ''} · alambre 0,03 kg por ml`);
+  if (kgTot > 0) L.push(`<b>Acero total ≈ ${f(kgTot, 0)} kg</b>${r.m3 > 0 ? ` (${f(kgTot / r.m3, 0)} kg/m³)` : ''} · alambre 10 kg por tonelada`);
   return L.length ? `<div style="margin-top:6px;padding-top:6px;border-top:1px dashed var(--gr);color:var(--tx);font-size:11px;line-height:1.7;"><div style="font-size:10px;letter-spacing:.05em;color:var(--tx3);text-transform:uppercase;">Cómo se calcula</div>${L.join('<br>')}</div>` : '';
 }
 
@@ -5623,6 +5644,7 @@ function calcDimEstructural() {
 async function saveMedicion(keepOpen) {
   const obraId = document.getElementById('sel-obra-med').value;
   const coefId = document.getElementById('med-tarea-sel').value;
+  if (!coefs.some(c => c.id === coefId)) { notif('Elegí una tarea de la lista: sin tarea la medición no entra en el cómputo'); return; }
   let desc = document.getElementById('med-desc').value.trim();
   const nItemTxt = (document.getElementById('med-nitem')?.value || '').trim(), nItemP = nItemTxt ? parseNItem(nItemTxt) : null;
   if (nItemTxt && !nItemP) { notif('N° de ítem no válido: usá el formato del cronograma, ej. 2.05 o EM2.05'); return; }
@@ -6548,6 +6570,8 @@ function openEditMed(medId) {
     if (tipo !== 'zapata_excentrica' && (num(armData.iLa) > 0 || num(armData.iLb) > 0)) {
       dims = { la: num(armData.iLa), lb: num(armData.iLb), ml: num(armData.iMl), cant: num(armData.iCant) || 1 };
     }
+    // Muro de Hº: se guarda iLb = largo e iMl = alto; el formulario pide alto en dim-lb y largo en dim-ml
+    if (dims && tipo === 'tabique_hormigon' && num(armData.iLa) > 0) dims = { ...dims, lb: num(armData.iMl), ml: num(armData.iLb) };
     // Losa nervurada: el paño va en nv: y lo carga nervCargarUI. El "60x60" del texto es el casetón, no el paño (dejaba la losa en 0,36 m²)
     if (tipo === 'losa_nervurada') dims = null;
     // Losa de viguetas: al editar, las medidas del paño quedan solo en vg: (sin esto, reabrir y guardar las ponía en 0)
@@ -6595,7 +6619,7 @@ function openEditMed(medId) {
         const unitM3 = dims.la * dims.lb * dims.ml;
         const ratio = cantMed / unitM3;
         const entero = Math.round(ratio);
-        if (entero >= 1 && Math.abs(ratio - entero) <= 0.02 * entero) {
+        if (entero >= 1 && Math.abs(ratio - entero) <= Math.max(0.02, Math.min(0.02 * entero, 0.15))) {
           dims.cant = entero;
         } else if (Math.abs(unitM3 * (dims.cant || 1) - cantMed) > 0.005) {
           skipCalcPrefill = true;
@@ -6887,8 +6911,15 @@ async function saveEditMed() {
   // Reconstruir descripción con datos de armadura (como saveMedicion)
   // 1) Quitar pipe-data anterior de la descripción
   const armKeys = ['est:','ppal:','sup:','inf:','x:','y:','ref:','refDiam:','mlTotal:','barras:','armTipo:','hierroDiam:','diamPpal:','diamY:','m2Malla:','cantHojas:','mallaTipo:','res:','iSep:','iSep2:','iNp:','iNs:','iNi:','iCant:','iRefMl:','iRefLargo:','iRefSep:','armDef:','iEspCC:','iLuz:','vg:','nv:','esc:','iLa:','iLb:','iMl:','iE:','iBw:','iD:','iN8:','iNd:','sec:','diamSec:','diamEst:','iAla:','iNAla:','diamSup:','iAnc:','xh:','xhMl:','pn:','refXd:'];
+  // Si el formulario trae datos nuevos se borra desde el primer dato guardado: el resumen también lleva " | " y cortar en el
+  // último dejaba los datos viejos delante y la descripción crecía en cada edición.
+  const _tipoNvo = tipoEstructural((coefs.find(c => c.id === newCoefId) || {}).cod);
+  const _hayDatosNuevos = (window._editArmResult && window._editArmResult.m3 === newCant)
+    || (window._editArmDims && ['losa_vigueta', 'losa_nervurada'].includes(_tipoNvo));
+  const _iDato = _hayDatosNuevos ? newDesc.search(new RegExp('(?:^|\\|)\\s*(?:' + armKeys.join('|') + ')')) : -1;
   const pipeIdx = newDesc.lastIndexOf(' | ');
-  if (pipeIdx >= 0) {
+  if (_iDato >= 0) newDesc = newDesc.slice(0, _iDato).trim();
+  else if (pipeIdx >= 0) {
     const tail = newDesc.slice(pipeIdx + 3);
     if (armKeys.some(k => tail.includes(k))) newDesc = newDesc.slice(0, pipeIdx).trim();
   }
@@ -6958,8 +6989,6 @@ async function saveEditMed() {
     const tipoEdit = coefEdit ? tipoEstructural(coefEdit.cod) : null;
     if (tipoEdit === 'losa_vigueta' || tipoEdit === 'losa_nervurada') {
       const d = window._editArmDims;
-      // Sin descripción escrita, los datos viejos quedaban delante de los nuevos y se seguían leyendo esos
-      if (d.nv) newDesc = newDesc.replace(/(^|\s*\|)\s*(iEspCC|iCant|nv):[\s\S]*$/, '').trim();
       const extras2 = [];
       if (d.sep > 0) extras2.push(`iSep:${d.sep}`);
       if (d.espCC > 0) extras2.push(`iEspCC:${d.espCC}`);
@@ -7786,7 +7815,8 @@ function consolidarMateriales(obraId, medsFiltro) {
     const coefMats = Array.isArray(coef.mats) ? coef.mats : JSON.parse(coef.mats||'[]');
     // Tipo de Hº elegido por medición (mat_overrides): la compra va separada por ese material (H17 / H21 / …)
     const overrides = (med.mat_overrides && typeof med.mat_overrides === 'object') ? med.mat_overrides : {};
-    (vigActivo(coef, med) ? [] : matsConHoInsitu(coef, med, coefMats)).forEach(cm => {
+    const kgFe = kgHierroMed(med, coef);
+    (vigActivo(coef, med) ? [] : matsConHoInsitu(coef, med, coefMats)).filter(cm => !(kgFe > 0 && _esAlambreAtar(cm.matRef))).forEach(cm => {
       const qtyBase = cantDesp * num(cm.coef);
       const { divisor, unComercial } = _divComercial(cm);
       const qtyComercial = divisor > 1 ? qtyBase / divisor : qtyBase;
@@ -7837,7 +7867,7 @@ function consolidarMateriales(obraId, medsFiltro) {
         if (!consolidado[keyA]) {
           consolidado[keyA] = { nombre: keyA, unBase: 'kg', unComercial: 'kg', divisor: 1, cantBase: 0, cantComercial: 0, precio: alambre.precio, rubros: new Set() };
         }
-        const kgA = mlTotal * 0.05;
+        const kgA = kgFe * ALAMBRE_KG_POR_KG;
         consolidado[keyA].cantBase += kgA;
         consolidado[keyA].cantComercial += kgA;
         consolidado[keyA].rubros.add(coef.rubro);
@@ -7915,7 +7945,7 @@ function consolidarMateriales(obraId, medsFiltro) {
       const alMat = findMat('Alambre negro nº17');
       if (alMat) {
         const mlTot = num(armData.est||0)+num(armData.sec||0)+num(armData.ppal||0)+num(armData.sup||0)+num(armData.inf||0)+num(armData.ref||0)+num(armData.x||0)+num(armData.y||0)+mlXhTotC;
-        const kgAl = mlTot * 0.03;
+        const kgAl = kgFe * ALAMBRE_KG_POR_KG;
         const keyAl = alMat.nombre||'Alambre negro nº17';
         if (!consolidado[keyAl]) consolidado[keyAl] = { nombre: keyAl, unBase:'kg', unComercial:'kg', divisor:1, cantBase:0, cantComercial:0, precio:alMat.precio, rubros:new Set() };
         consolidado[keyAl].cantBase += kgAl;
@@ -9918,8 +9948,8 @@ function detectSubtipo(t) {
 
   if (evalEstr) {
     // ══ FUNDACIONES ══
-    if (has('BASE AISLADA') || has('ZAPATA AISLADA') || has('ZAPATA PUNTUAL') || t.match(/\bBASE\s+B\d/)) return 'zapata_puntual';
-    if (has('ZAPATA CORRIDA') || has('ZAPATA CONTINUA') || has('BASE CORRIDA') || t.match(/^\s*Z\d*\s*[-–]/)) return 'zapata_corrida';   // "Z0 - 1,00 x 0,15"
+    if (/\b(BASES?|ZAPATAS?)\s+(AISLADAS?|PUNTUAL(ES)?)\b/.test(t) || t.match(/\bBASE\s+B\d/)) return 'zapata_puntual';
+    if (/\b(BASES?|ZAPATAS?)\s+(CORRIDAS?|CONTINUAS?)\b/.test(t) || t.match(/^\s*Z\d*\s*[-–]/)) return 'zapata_corrida';   // "Z0 - 1,00 x 0,15"
     if (has('PLATEA')) return 'platea';
     if ((has('VIGA') && (has('FUNDACION') || has('FUND'))) || t.match(/\bVF\d*\b/) || t.match(/^\s*VF[A-Z0-9´']?[A-Z0-9´']?\s*[-–]/) || has('VIGA RIOSTRA') || t.match(/\bVR\d*\b/)) return 'viga_fund';
     if (has('POZO ROMANO') || has('PILOTE') || /\bPEF\b/.test(t)) return 'pozo_romano';   // PEF = pilote excavado fundido
@@ -9970,7 +10000,8 @@ function detectSubtipo(t) {
     if (has('MURO DE CONTENCION')) return 'mamp_18';
     // "Muro de ingreso del portante del 18": ladrillo portante sin decir "mampostería" (los canteros siguen en 17.5)
     { const mp = t.match(/PORTANTES?\s+(?:DEL\s+)?(12|18)\b/); if (mp && !has('CANTERO')) return 'mamp_' + mp[1]; }
-    if (has('MAMPOST') || /\bMAMP\b/.test(t)) {
+    // "Muro ladrillo hueco 18x18x33": la medida del ladrillo alcanza aunque no diga mampostería
+    if (has('MAMPOST') || /\bMAMP\b/.test(t) || (has('LADRILLO') && /\b(8|12|18)\s*X\s*1[89]/.test(t))) {
       if (/\b8\s*X\s*18/.test(t)) return 'mamp_8';   // ladrillo 8x18x33: tabique, no portante
       if (has('12X18') || has('12X19') || has('12 X 18') || t.match(/PORTANTE\s+12/)) return 'mamp_12';
       if (has('18X18') || has('18X19') || has('18 X 18') || t.match(/PORTANTE\s+18/)) return 'mamp_18';
@@ -10312,7 +10343,7 @@ MAP_SUBTIPO['barniz'] = '13.6';        // 13.4 es esmalte
 // inc: todas deben matchear · exc: no debe matchear · rubro: rubro exacto de la tarea.
 // Si el código del mapa no cumple, se busca por nombre en toda la base; si no hay ninguna, el ítem queda sin tarea.
 const SUBTIPO_ESPERA = {
-  'mamp_8':               { inc: [/8\s*X\s*18/], rubro: 'Mampostería' },
+  'mamp_8':               { inc: [/\b8\s*X\s*18|\bT8\b/], exc: /DOBLE/, rubro: 'Mampostería' },
   'cielorraso_lona':      { inc: [/LONA|CAMUFLAD/], rubro: 'Cielorrasos' },
   'barniz':               { inc: [/BARNIZ/], rubro: 'Pintura' },
   'losa_vigueta':         { inc: [/VIGUETA|BOVEDILLA|PRETENSAD/] },
@@ -10473,7 +10504,7 @@ function calcCantidadImport(item, coef) {
     return { cantidad: +(de.a * de.b * de.l * de.n).toFixed(4), notaDims: ` - (${f(de.a)}x${f(de.b)}) - ${de.n} unid - (${f(de.l)} m de altura)`,
              convertida: true, coefU: 'm3', itemU: normUnidad(item.unidad), esp: 0, anchoInfo: null, tipo, seccProm: null, manualDims: true };
   }
-  let seccProm = null;
+  let seccProm = null, m3NoCierra = null;
   if (tipo) {
     const secc = ((item.desc || '').replace(/,/g, '.').match(/\((\d+\.?\d*)\s*[Xx×]\s*(\d+\.?\d*)\)/g) || [])
       .map(x => x.match(/(\d+\.?\d*)\s*[Xx×]\s*(\d+\.?\d*)/)).map(m => [parseFloat(m[1]), parseFloat(m[2])].map(v => v > 5 ? v / 100 : v));
@@ -10487,7 +10518,18 @@ function calcCantidadImport(item, coef) {
       return { cantidad: cant, notaDims: ` (${item.cant} ml × sección prom. ${areaProm.toFixed(4)} m² de ${distintas.length} secciones)`, convertida: true, coefU: 'm3', itemU: 'ml', esp: 0, anchoInfo: null, tipo, seccProm };
     }
     const dims = extractDimsFromDesc(item.desc);
-    if (dims && dims.la && dims.lb) {
+    // Un Excel en m³ o m² ya trae el volumen o la superficie: multiplicarlo por la sección del texto lo achicaba (3,2 m³ → 0,192).
+    // Excepción: "1 m³" provisorio con todas las medidas en el texto.
+    const uX = normUnidad(item.unidad), yaMedido = uX === 'm2' || uX === 'm3';
+    const provisorio = uX === 'm3' && item.cant === 1 && dims && dims.ml > 0;
+    if (yaMedido && !provisorio) {
+      if (uX === 'm3' && dims && dims.la > 0 && dims.lb > 0 && dims.ml > 0) {
+        const unit = dims.la * dims.lb * dims.ml, n = item.cant / unit;
+        // Con "N unid" en el texto tiene que dar N; sin eso, un número entero de elementos
+        const esp0 = /\d+\s*UNID/i.test(item.desc || '') ? (dims.cant || 1) : Math.max(1, Math.round(n));
+        if (Math.abs(n - esp0) > Math.max(0.02, Math.min(0.02 * esp0, esp0 === Math.round(n) ? 0.15 : Infinity))) m3NoCierra = { unit: +unit.toFixed(4), n: +n.toFixed(2) };
+      }
+    } else if (dims && dims.la && dims.lb) {
       const m3Unit = dims.la * dims.lb * (dims.ml || 1);
       const tieneUnid = /\d+\s*UNID/i.test(item.desc || '');
       const mult = tieneUnid ? (dims.cant || 1) : (dims.cant > 1 ? dims.cant : item.cant);
@@ -10518,7 +10560,7 @@ function calcCantidadImport(item, coef) {
     cantidad = (item.subtipo === 'escalera' || item.subtipo === 'escalera_gl') ? cantEscaleras(item.desc) : 1;
     notaDims = ` (${item.cant} ${itemU} según Excel)`; convertida = true;
   }
-  return { cantidad, notaDims, convertida, coefU, itemU, esp, anchoInfo, tipo, seccProm };
+  return { cantidad, notaDims, convertida, coefU, itemU, esp, anchoInfo, tipo, seccProm, m3NoCierra };
 }
 
 // Cantidad de escaleras escrita en la descripción (la escalera va global por unidad: 2 escaleras = 2, nunca m² ni m³)
@@ -10550,7 +10592,7 @@ function validarImport() {
   importData.forEach(item => {
     const w = [];
     const coef = item.coefId ? coefs.find(c => c.id === item.coefId) : null;
-    const T = _normN(item.desc);
+    const T = _normN(item.desc), fN = v => (+v).toLocaleString('es-AR', { maximumFractionDigits: 3 });
     const u = item.unidad;
     if (!coef) w.push({ lvl: 'err', msg: item.motivo || 'Sin tarea asignada' });
     else if (item.aviso && !item.manual) w.push({ lvl: 'warn', msg: item.aviso });
@@ -10602,6 +10644,7 @@ function validarImport() {
       } else if (!calc.convertida && calc.coefU && calc.itemU && calc.coefU !== calc.itemU && !(['u', 'gl'].includes(calc.coefU) && ['u', 'gl'].includes(calc.itemU))) {
         w.push({ lvl: 'warn', msg: `Unidad del Excel "${u}" ≠ unidad de la tarea "${coef.unidad}": la cantidad pasa sin convertir` });
       }
+      if (calc.m3NoCierra) w.push({ lvl: 'warn', msg: `El Excel dice ${fN(item.cant)} m³ y cada elemento del texto mide ${fN(calc.m3NoCierra.unit)} m³ (daría ${fN(calc.m3NoCierra.n)} elementos): se dejó el m³ del Excel, revisalo` });
       if (calc.tipo) {
         const secc = (item.desc || '').replace(/,/g, '.').match(/\(\d+\.?\d*\s*[Xx×]\s*\d+\.?\d*\)/g) || [];
         if (calc.seccProm) w.push({ lvl: 'warn', msg: `${calc.seccProm.n} secciones distintas: m³ estimado con sección promedio — para el valor exacto cargá un ítem por sección con su largo` });
@@ -10820,6 +10863,12 @@ const TEST_CASES_LECTOR = [
   ['BASE B1 (100x70x35)', 'zapata_puntual'],
   ['Zapata puntual Hº', 'zapata_puntual'],
   ['Base aislada 80x80', 'zapata_puntual'],
+  ['Bases aisladas 1,00x1,00x0,40 H21', 'zapata_puntual'],
+  ['Zapatas puntuales (1,20x1,20)', 'zapata_puntual'],
+  ['Zapatas corridas de HºAº 60x30', 'zapata_corrida'],
+  ['Muro ladrillo hueco 18x18x33', 'mamp_18'],
+  ['Pared ladrillo hueco 12x18x33', 'mamp_12'],
+  ['Tabique ladrillo hueco 8x18x33', 'mamp_8'],
   ['Zapata corrida bajo muro', 'zapata_corrida'],
   ['VF- Viga de fundación 20x30', 'viga_fund'],
   ['Viga riostra 15x30', 'viga_fund'],
@@ -11592,15 +11641,21 @@ function impArmaduraDefecto(item, coef, calc) {
   const de = item.dimsEdit, d = de ? { la: de.a, lb: de.b, ml: de.l, cant: de.n } : extractDimsFromDesc(item.desc);
   let dims = null;
   if (tipo === 'losa_maciza' || tipo === 'platea') {
-    const esp = calc.esp > 0 ? calc.esp : 0, area = esp > 0 ? calc.cantidad / esp : 0;
+    const esp = calc.esp > 0 ? calc.esp : (normUnidad(item.unidad) === 'm3' ? num(extractEspesorFromDesc(item.desc)) : 0), area = esp > 0 ? calc.cantidad / esp : 0;
     if (!(area > 0)) return null;
-    const lado = +Math.sqrt(area).toFixed(2);
+    const lado = +Math.sqrt(area).toFixed(4);   // 4 decimales, igual que Editar: reabrir y guardar no mueve la cantidad
     dims = { ladoA: lado, ladoB: lado, ml: esp, sepX: 0.20, sepY: 0.20 };
   } else {
-    if (!d || !(d.la > 0 && d.lb > 0)) return null;
+    if (!d || !(d.la > 0 && d.lb > 0) || calc.m3NoCierra) return null;
     const tieneUnid = !de && /\d+\s*UNID/i.test(item.desc || '');
     let L, n;
-    if (d.ml > 0) { L = d.ml; n = de ? d.cant : (tieneUnid ? (d.cant || 1) : (d.cant > 1 ? d.cant : item.cant)); }
+    if (!de && normUnidad(item.unidad) === 'm3' && !calc.convertida) {
+      // Excel en m³: el largo total sale de m³ / sección; con las tres medidas en el texto, sale la cantidad de elementos
+      const area = d.la * d.lb;
+      if (d.ml > 0) { L = d.ml; n = Math.round(calc.cantidad / (area * L)); }
+      else { if (tipo === 'zapata_puntual') return null; n = tieneUnid ? (d.cant || 1) : 1; L = +(calc.cantidad / area / n).toFixed(3); }
+    }
+    else if (d.ml > 0) { L = d.ml; n = de ? d.cant : (tieneUnid ? (d.cant || 1) : (d.cant > 1 ? d.cant : item.cant)); }
     else { if (tieneUnid) return null; L = item.cant; n = 1; }          // sin largo en el texto: la cantidad del Excel es el largo total
     if (!(L > 0 && n > 0)) return null;
     if (tipo === 'columna') dims = { ladoA: d.la, ladoB: d.lb, ml: L, sepEst: 0.25, cantPpal: 4, diamPpal: 'MAT-003', cantElem: n };
