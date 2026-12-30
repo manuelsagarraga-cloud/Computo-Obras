@@ -1485,7 +1485,7 @@ function togglePass() {
   else { p.type = 'password'; e.textContent = '👁'; }
 }
 
-const APP_BUILD = '2026-12-30.5';
+const APP_BUILD = '2026-12-30.6';
 console.log('Cómputo de Obras — build', APP_BUILD);
 document.addEventListener('DOMContentLoaded',()=>{const b=document.getElementById('app-build-label');if(b)b.textContent='build '+APP_BUILD;});
 // Red de seguridad: ninguna promesa sin capturar puede dejar el spinner colgado
@@ -6548,6 +6548,8 @@ function openEditMed(medId) {
     if (tipo !== 'zapata_excentrica' && (num(armData.iLa) > 0 || num(armData.iLb) > 0)) {
       dims = { la: num(armData.iLa), lb: num(armData.iLb), ml: num(armData.iMl), cant: num(armData.iCant) || 1 };
     }
+    // Losa nervurada: el paño va en nv: y lo carga nervCargarUI. El "60x60" del texto es el casetón, no el paño (dejaba la losa en 0,36 m²)
+    if (tipo === 'losa_nervurada') dims = null;
     // Losa de viguetas: al editar, las medidas del paño quedan solo en vg: (sin esto, reabrir y guardar las ponía en 0)
     const _vgE = tipo === 'losa_vigueta' ? vigDesdeDesc(desc) : null;
     if (_vgE && _vgE.la > 0 && _vgE.lb > 0) dims = { la: _vgE.la, lb: _vgE.lb, ml: 0, cant: _vgE.np };
@@ -6956,6 +6958,8 @@ async function saveEditMed() {
     const tipoEdit = coefEdit ? tipoEstructural(coefEdit.cod) : null;
     if (tipoEdit === 'losa_vigueta' || tipoEdit === 'losa_nervurada') {
       const d = window._editArmDims;
+      // Sin descripción escrita, los datos viejos quedaban delante de los nuevos y se seguían leyendo esos
+      if (d.nv) newDesc = newDesc.replace(/(^|\s*\|)\s*(iEspCC|iCant|nv):[\s\S]*$/, '').trim();
       const extras2 = [];
       if (d.sep > 0) extras2.push(`iSep:${d.sep}`);
       if (d.espCC > 0) extras2.push(`iEspCC:${d.espCC}`);
