@@ -588,6 +588,7 @@ tr.arm-def-row td:first-child{box-shadow:inset 3px 0 0 #f0a020;}
         </div>
       </div>
       <div id="compras-estado"></div>
+      <div id="compras-filtro"></div>
       <div id="compras-body"></div>
     </div>
 
@@ -1051,7 +1052,7 @@ tr.arm-def-row td:first-child{box-shadow:inset 3px 0 0 #f0a020;}
           </div>
           <div style="display:flex;gap:0;align-items:stretch;">
             <div style="width:32px;flex-shrink:0;display:flex;flex-direction:column;align-items:center;"><div style="width:28px;height:28px;border-radius:50%;background:var(--gr);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:12px;flex-shrink:0;">7</div><div style="width:2px;background:var(--border);flex:1;margin:2px 0;"></div></div>
-            <div style="padding:0 0 18px 12px;"><div style="font-weight:600;font-size:11px;margin-bottom:3px;">Comprar</div><div style="font-size:11px;color:var(--tx2);line-height:1.6;"><b>Materiales por obra → Pedir: qué comprar</b>: lo que falta de toda la obra o de las próximas tareas del cronograma, con proveedor de esa obra. <b>Armar pedido</b> lo guarda (N° OBRA-P001) y en <b>Pedidos</b> sale en PDF, Excel o WhatsApp por proveedor. El saldo descuenta lo ya pedido. <b>Cronograma</b>: qué comprar en cada período según el Project.</div></div>
+            <div style="padding:0 0 18px 12px;"><div style="font-weight:600;font-size:11px;margin-bottom:3px;">Comprar</div><div style="font-size:11px;color:var(--tx2);line-height:1.6;"><b>Materiales por obra → Pedir: qué comprar</b>: lo que falta de toda la obra o de las próximas tareas del cronograma, con proveedor de esa obra. En <b>Qué contemplar</b> tildás los rubros o tareas que entran. <b>Armar pedido</b> lo guarda (N° OBRA-P001) y en <b>Pedidos</b> sale en PDF, Excel o WhatsApp por proveedor. El saldo descuenta lo ya pedido. <b>Cronograma</b>: qué comprar en cada período según el Project.</div></div>
           </div>
           <div style="display:flex;gap:0;align-items:stretch;">
             <div style="width:32px;flex-shrink:0;display:flex;flex-direction:column;align-items:center;"><div style="width:28px;height:28px;border-radius:50%;background:var(--am);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:12px;flex-shrink:0;">8</div></div>
@@ -1484,7 +1485,7 @@ function togglePass() {
   else { p.type = 'password'; e.textContent = '👁'; }
 }
 
-const APP_BUILD = '2026-12-30.4';
+const APP_BUILD = '2026-12-30.5';
 console.log('Cómputo de Obras — build', APP_BUILD);
 document.addEventListener('DOMContentLoaded',()=>{const b=document.getElementById('app-build-label');if(b)b.textContent='build '+APP_BUILD;});
 // Red de seguridad: ninguna promesa sin capturar puede dejar el spinner colgado
@@ -7946,7 +7947,7 @@ function consolidarMateriales(obraId, medsFiltro) {
 }
 
 function exportComprasExcel(obraId) {
-  const consolidado = consolidarCompras(obraId);
+  const consolidado = consolidarCompras(obraId, comprasMeds(obraId)), filtroTxt = comprasFiltroTexto(obraId);
   const obra = obras.find(o => o.id === obraId);
   if (!Object.keys(consolidado).length) { notif('Sin materiales para exportar'); return; }
   const rows = [['Material','Un. Base','Cantidad Base','Un. Comercial','Cantidad Comercial','Precio Unit.','Subtotal','Rubros']];
@@ -7956,15 +7957,16 @@ function exportComprasExcel(obraId) {
       m.unBase,
       +m.cantBase.toFixed(3),
       m.unComercial,
-      Math.ceil(m.cantComercial),
+      m.cantComercialCeil,
       m.precio,
-      Math.ceil(m.cantComercial) * m.precio,
+      m.subtotal,
       Array.from(m.rubros).join(', ')
     ]);
   });
-  const total = Object.values(consolidado).reduce((s,m) => s + Math.ceil(m.cantComercial) * m.precio, 0);
+  const total = Object.values(consolidado).reduce((s,m) => s + m.subtotal, 0);
   rows.push([]);
   rows.push(['','','','','','TOTAL:', total, '']);
+  if (filtroTxt) rows.push([], [filtroTxt]);
   const wsData = XLSX.utils.aoa_to_sheet(rows);
   wsData['!cols'] = [{wch:40},{wch:8},{wch:12},{wch:15},{wch:15},{wch:14},{wch:14},{wch:25}];
   const wb = XLSX.utils.book_new();
@@ -7999,21 +8001,91 @@ function estadoPreciosObraHTML(obraId) {
     <button class="btn btn-primary" style="white-space:nowrap;" onclick="openModalCongelar('${obra.id}')">❄ Fijar precios de la obra</button></div>`;
 }
 
+// ── Qué contemplar en Materiales por obra ──
+// Se guardan las tareas DESTILDADAS por obra (solo en esta sesión, para que no quede un filtro olvidado).
+// Vale en Pedir, Consolidado y Agrupado, y en lo que se exporta desde ahí. Saldo, Registro y Pedidos van siempre por la obra
+// entera: una compra no dice para qué rubro fue.
+const _comprasExcl = {};       // { obraId: Set(coef.id) }
+let _comprasFiltroAbierto = false;
+const VISTAS_CON_FILTRO = ['pedir', 'consolidado', 'rubros'];
+function _comprasRubros(obraId) {
+  const g = {};
+  meds.filter(m => (m.obraId || m.obra_id) === obraId).forEach(m => {
+    const c = coefs.find(x => x.id === (m.coefId || m.coef_id));
+    if (c) (g[c.rubro] = g[c.rubro] || new Map()).set(c.id, c);
+  });
+  return ordenRubros(Object.keys(g)).map(rubro => ({ rubro, tareas: [...g[rubro].values()].sort(sortByCod) }));
+}
+// Mediciones contempladas, o null si no hay nada destildado (o la vista no filtra)
+function comprasMeds(obraId) {
+  const ex = _comprasExcl[obraId];
+  if (!ex || !ex.size || !VISTAS_CON_FILTRO.includes(document.getElementById('compras-vista')?.value)) return null;
+  return meds.filter(m => (m.obraId || m.obra_id) === obraId && !ex.has(m.coefId || m.coef_id));
+}
+function comprasFiltroTexto(obraId) {
+  if (!comprasMeds(obraId)) return '';
+  const ex = _comprasExcl[obraId];
+  const t = _comprasRubros(obraId).map(({ rubro, tareas }) => { const n = tareas.filter(c => !ex.has(c.id)).length;
+    return n === 0 ? '' : n === tareas.length ? rubro : `${rubro} (${n} de ${tareas.length} tareas)`; }).filter(Boolean);
+  return t.length ? 'Solo: ' + t.join(', ') : 'Ningún rubro elegido';
+}
+function comprasFiltroSet(accion, rubro, coefId) {
+  const obraId = document.getElementById('sel-obra-compras')?.value; if (!obraId) return;
+  const rs = _comprasRubros(obraId), ex = _comprasExcl[obraId] || (_comprasExcl[obraId] = new Set());
+  const todas = rs.flatMap(x => x.tareas.map(c => c.id)), del = (rs.find(x => x.rubro === rubro) || { tareas: [] }).tareas.map(c => c.id);
+  if (accion === 'todos') ex.clear();
+  else if (accion === 'ninguno') todas.forEach(id => ex.add(id));
+  else if (accion === 'solo') { todas.forEach(id => ex.add(id)); del.forEach(id => ex.delete(id)); }
+  else if (accion === 'rubro') { const completo = del.every(id => !ex.has(id)); del.forEach(id => completo ? ex.add(id) : ex.delete(id)); }
+  else if (accion === 'tarea') ex.has(coefId) ? ex.delete(coefId) : ex.add(coefId);
+  loadCompras();
+}
+function renderComprasFiltro(obraId, vista) {
+  const el = document.getElementById('compras-filtro'); if (!el) return;
+  const rs = obraId && VISTAS_CON_FILTRO.includes(vista) ? _comprasRubros(obraId) : [];
+  if (!rs.length) { el.innerHTML = ''; return; }
+  const ex = _comprasExcl[obraId] || new Set(), nOn = rs.filter(x => x.tareas.some(c => !ex.has(c.id))).length;
+  const parcial = rs.some(x => x.tareas.some(c => ex.has(c.id)));
+  const lab = 'font-size:11px;display:flex;gap:6px;align-items:center;margin:0;text-transform:none;letter-spacing:0;cursor:pointer;color:var(--tx);';
+  el.innerHTML = `<div class="card" style="margin-bottom:12px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px;">
+      <span style="font-size:11px;"><b>Qué contemplar</b> · ${parcial ? `<b style="color:var(--am);">${nOn} de ${rs.length} rubros</b> — totales y exportación van solo por lo tildado` : 'todos los rubros'}</span>
+      <span style="display:flex;gap:6px;"><button class="btn" data-ac="todos">Todos</button><button class="btn" data-ac="ninguno">Ninguno</button><button class="btn" data-ac="abrir">${_comprasFiltroAbierto ? 'Ocultar tareas' : 'Elegir por tarea'}</button></span>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(${_comprasFiltroAbierto ? 320 : 230}px,1fr));gap:6px 16px;align-items:start;">
+      ${rs.map(({ rubro, tareas }) => { const on = tareas.filter(c => !ex.has(c.id)).length; return `<div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <label style="${lab}"><input type="checkbox" style="width:auto;" data-ac="rubro" data-r="${_escC(rubro)}" ${on === tareas.length ? 'checked' : ''} ${on && on < tareas.length ? 'data-parcial="1"' : ''}> <b>${_escC(rubro)}</b> <span style="color:var(--tx3);font-size:10px;">${on < tareas.length ? on + '/' : ''}${tareas.length}</span></label>
+          <a href="#" data-ac="solo" data-r="${_escC(rubro)}" style="font-size:10px;color:var(--bl);" title="Ver solo este rubro">solo</a>
+        </div>
+        ${_comprasFiltroAbierto ? `<div style="padding:3px 0 6px 20px;display:flex;flex-direction:column;gap:3px;">${tareas.map(c => `<label style="${lab}font-size:10px;"><input type="checkbox" style="width:auto;" data-ac="tarea" data-c="${c.id}" ${ex.has(c.id) ? '' : 'checked'}> ${_escC(c.cod)} — ${_escC(c.nombre)}</label>`).join('')}</div>` : ''}
+      </div>`; }).join('')}
+    </div></div>`;
+  el.querySelectorAll('[data-parcial]').forEach(x => { x.indeterminate = true; });
+  el.querySelectorAll('[data-ac]').forEach(x => x.addEventListener(x.type === 'checkbox' ? 'change' : 'click', e => {
+    if (x.type !== 'checkbox') e.preventDefault();
+    if (x.dataset.ac === 'abrir') { _comprasFiltroAbierto = !_comprasFiltroAbierto; renderComprasFiltro(obraId, vista); return; }
+    comprasFiltroSet(x.dataset.ac, x.dataset.r, x.dataset.c);
+  }));
+}
+
 function loadCompras() {
   const obraId = document.getElementById('sel-obra-compras')?.value;
   const vista = document.getElementById('compras-vista')?.value || 'consolidado';
   const body = document.getElementById('compras-body');
   const est = document.getElementById('compras-estado');
   if (est) est.innerHTML = obraId ? estadoPreciosObraHTML(obraId) : '';
+  renderComprasFiltro(obraId, vista);
   if (!obraId) { body.innerHTML = '<div class="empty">Seleccioná una obra.</div>'; return; }
 
   if (vista === 'saldo' || vista === 'registro') { renderComprasReales(obraId, vista); return; }
   if (vista === 'pedir') { renderPedir(obraId); return; }
   if (vista === 'pedidos') { renderPedidos(obraId); return; }
 
-  const consolidado = consolidarCompras(obraId);
+  const medsF = comprasMeds(obraId);
+  const consolidado = consolidarCompras(obraId, medsF);
   if (!Object.keys(consolidado).length) {
-    body.innerHTML = '<div class="empty"><div class="empty-icon">◫</div>Sin mediciones para esta obra.</div>';
+    body.innerHTML = `<div class="empty"><div class="empty-icon">◫</div>${medsF ? 'No hay materiales en lo que elegiste. Tildá algún rubro arriba.' : 'Sin mediciones para esta obra.'}</div>`;
     return;
   }
 
@@ -8021,7 +8093,7 @@ function loadCompras() {
   const totalCompra = items.reduce((s,i) => s+i.subtotal, 0);
   // Hierro que sale de armadura por defecto del import (todavía sin detallar): se marca antes de comprar
   const conDef = items.filter(m => m.mlDef > 0);
-  const nMedDef = meds.filter(m => (m.obraId||m.obra_id) === obraId && /armDef\s*:\s*import/.test(m.desc || m.descripcion || '')).length;
+  const nMedDef = (medsF || meds).filter(m => (m.obraId||m.obra_id) === obraId && /armDef\s*:\s*import/.test(m.desc || m.descripcion || '')).length;
   const avisoDef = conDef.length ? `<div class="arm-def-banner"><span class="arm-def" style="font-size:10px;">⚙ estimado</span>
     <span><b>Parte del hierro sale de armadura por defecto</b> (${nMedDef} elemento${nMedDef !== 1 ? 's' : ''} sin detallar). Verificá con el cálculo estructural antes de comprar: Mediciones → "Ver solo pendientes".</span></div>` : '';
   const marcaDef = m => {
@@ -8050,19 +8122,16 @@ function loadCompras() {
           </tbody>
         </table>
       </div>
-      <div class="total-bar"><span class="tl">Total materiales</span><span class="tv">${$p(totalCompra)}</span></div>`;
+      <div class="total-bar"><span class="tl">Total materiales${medsF ? ' (lo tildado)' : ''}</span><span class="tv">${$p(totalCompra)}</span></div>`;
   } else {
-    // Vista agrupada por rubro
-    const porRubro = {};
-    items.forEach(m => {
-      m.rubros.forEach(r => {
-        if (!porRubro[r]) porRubro[r] = [];
-        porRubro[r].push(m);
-      });
-    });
-
+    // Vista agrupada por rubro: cada rubro con las cantidades de SUS mediciones
+    // (antes repetía en cada rubro la cantidad de toda la obra, y los subtotales sumaban más que el total)
+    const medsObra = medsF || meds.filter(m => (m.obraId || m.obra_id) === obraId);
+    const rubroDe = m => (coefs.find(c => c.id === (m.coefId || m.coef_id)) || {}).rubro;
     let html = '';
-    Object.entries(porRubro).forEach(([rubro, mats]) => {
+    ordenRubros([...new Set(medsObra.map(rubroDe).filter(Boolean))]).forEach(rubro => {
+      const mats = Object.values(consolidarCompras(obraId, medsObra.filter(m => rubroDe(m) === rubro))).sort((x, y) => y.subtotal - x.subtotal);
+      if (!mats.length) return;
       const subtot = mats.reduce((s,m) => s+m.subtotal, 0);
       html += `<div class="rubro-block">
         <div class="rubro-hdr"><span>${rubro}</span><span class="rt">${$p(subtot)}</span></div>
@@ -8079,7 +8148,8 @@ function loadCompras() {
         </div>
       </div>`;
     });
-    html += `<div class="total-bar"><span class="tl">Total materiales</span><span class="tv">${$p(totalCompra)}</span></div>`;
+    html += `<div style="font-size:10px;color:var(--tx3);margin:4px 0 8px;">Cada rubro redondea a bolsas y barras enteras por separado, por eso la suma puede superar un poco al total, que redondea todo junto.</div>`;
+    html += `<div class="total-bar"><span class="tl">Total materiales${medsF ? ' (lo tildado)' : ''}</span><span class="tv">${$p(totalCompra)}</span></div>`;
     body.innerHTML = avisoDef + html;
   }
 }
@@ -8257,13 +8327,15 @@ async function _cronoParaObra(obraId) {
 }
 
 // Necesidad por material: todo el cómputo, o lo de las tareas que empiezan en la ventana del cronograma.
-function _necesidadPeriodo(obraId, vinculo, desde, hasta, ant, soloPend) {
+function _necesidadPeriodo(obraId, vinculo, desde, hasta, ant, soloPend, medsF) {
+  const inc = medsF ? new Set(medsF.map(m => m.id)) : null;   // lo destildado en "Qué contemplar" no entra
   const dia = 86400000;
   const iniV = new Date(new Date(desde + 'T00:00:00').getTime() + ant * dia);
   const finV = new Date(new Date(hasta + 'T23:59:59').getTime() + ant * dia);
   const grupos = new Map();
   vinculo.vinculadas.forEach(x => {
     const t = x.tarea;
+    if (inc && !inc.has(x.med.id)) return;
     if (!t.inicio || t.inicio < iniV || t.inicio > finV) return;
     if (soloPend && t.avance >= 100) return;
     if (!grupos.has(t.uid)) grupos.set(t.uid, { tarea: t, meds: [] });
@@ -8289,9 +8361,9 @@ async function renderPedir(obraId) {
   const body = document.getElementById('compras-body');
   body.innerHTML = '<div class="empty"><div class="spinner" style="margin:0 auto;"></div></div>';
   try { await loadComprasReales(obraId); } catch (e) { body.innerHTML = `<div class="empty">No se pudieron leer las compras (${_escC(e.message)}).</div>`; return; }
-  if (document.getElementById('sel-obra-compras')?.value !== obraId) return;
+  if (document.getElementById('sel-obra-compras')?.value !== obraId || document.getElementById('compras-vista')?.value !== 'pedir') return;   // cambió de obra o de vista mientras cargaba
   const prev = _pedirState && _pedirState.obraId === obraId ? _pedirState : null;
-  const modo = prev?.modo || 'todo';
+  const modo = prev?.modo || 'todo', medsF = comprasMeds(obraId), conNec = modo === 'crono' || !!medsF;
   const hoy = new Date(), en30 = new Date(Date.now() + 30 * 86400000);
   const ctrl = {
     desde: prev?.desde || _isoDe(hoy), hasta: prev?.hasta || _isoDe(en30),
@@ -8301,17 +8373,19 @@ async function renderPedir(obraId) {
   if (modo === 'crono') {
     try {
       const c = await _cronoParaObra(obraId);
-      periodo = _necesidadPeriodo(obraId, c.vinculo, ctrl.desde, ctrl.hasta, ctrl.ant, ctrl.soloPend);
+      periodo = _necesidadPeriodo(obraId, c.vinculo, ctrl.desde, ctrl.hasta, ctrl.ant, ctrl.soloPend, medsF);
       avisoCrono = `Cronograma <b>${_escC(c.file.replace(/\.xml$/i, ''))}</b> (${_escC(c.rev)}): ${periodo.nTareas} tarea${periodo.nTareas !== 1 ? 's' : ''} empiezan entre ${_cFecha(periodo.iniV)} y ${_cFecha(periodo.finV)}.` +
         (c.vinculo.sinTarea.length ? ` <span style="color:var(--am);">${c.vinculo.sinTarea.length} mediciones sin N° de ítem vinculado no entran.</span>` : '');
     } catch (e) { avisoCrono = `<span style="color:var(--re);">No pude leer el cronograma: ${_escC(e.message)}.</span>`; }
   }
-  if (document.getElementById('sel-obra-compras')?.value !== obraId) return;
+  if (document.getElementById('sel-obra-compras')?.value !== obraId || document.getElementById('compras-vista')?.value !== 'pedir') return;   // cambió de obra o de vista mientras cargaba
 
   // Saldo de toda la obra: computado − recibido − pedido pendiente
   const s = calcSaldoCompras(obraId);
   const saldoPor = new Map(s.filas.map(f => [_normMat(f.nombre), f]));
-  const base = modo === 'crono' && periodo ? Object.values(periodo.nec) : s.filas.filter(f => f.enComputo).map(f => ({ nombre: f.nombre, cant: f.computado, un: f.un, fecha: null, tareas: new Set(), desglose: f.desglose }));
+  const base = modo === 'crono' && periodo ? Object.values(periodo.nec)
+    : medsF ? Object.values(consolidarCompras(obraId, medsF)).map(m => ({ nombre: m.nombre, cant: m.cantComercialCeil, un: m.unComercial, fecha: null, tareas: new Set(), desglose: m.desglose }))
+    : s.filas.filter(f => f.enComputo).map(f => ({ nombre: f.nombre, cant: f.computado, un: f.un, fecha: null, tareas: new Set(), desglose: f.desglose }));
   const filas = base.map(n => {
     const f = saldoPor.get(_normMat(n.nombre)) || { computado: n.cant, comprado: 0, pedido: 0, precioRef: _matBase(n.nombre)?.precio || 0, un: n.un };
     const falta = Math.max(0, +(f.computado - f.comprado - f.pedido).toFixed(3));
@@ -8347,7 +8421,7 @@ async function renderPedir(obraId) {
         <label style="font-size:11px;display:flex;gap:5px;align-items:center;padding-bottom:8px;margin:0;text-transform:none;letter-spacing:0;"><input type="checkbox" style="width:auto;" ${ctrl.soloPend ? 'checked' : ''} onchange="_pedirCtrl('soloPend', this.checked)"> sin tareas al 100%</label>` : ''}
         <label style="font-size:11px;display:flex;gap:5px;align-items:center;padding-bottom:8px;margin:0;text-transform:none;letter-spacing:0;"><input type="checkbox" style="width:auto;" ${ctrl.verTodo ? 'checked' : ''} onchange="_pedirCtrl('verTodo', this.checked)"> ver también lo cubierto</label>
       </div>
-      <div style="font-size:10px;color:var(--tx3);margin-top:6px;">${modo === 'crono' ? avisoCrono + ' "Necesario" es lo de esas tareas; "A pedir" no supera lo que falta en la obra (computado − recibido − ya pedido).' : '"A pedir" = computado de toda la obra − recibido − ya pedido. Para pedir por etapas usá "Según cronograma".'}</div>
+      <div style="font-size:10px;color:var(--tx3);margin-top:6px;">${modo === 'crono' ? avisoCrono + ' "Necesario" es lo de esas tareas; "A pedir" no supera lo que falta en la obra (computado − recibido − ya pedido).' : medsF ? '"Necesario" es lo de los rubros tildados; "A pedir" no supera lo que falta en la obra (computado − recibido − ya pedido).' : '"A pedir" = computado de toda la obra − recibido − ya pedido. Para pedir por etapas usá "Según cronograma".'}</div>
     </div>
     <datalist id="pedir-provs">${[...provsObra, ...provsOtras].map(p => `<option value="${_escC(p)}"></option>`).join('')}</datalist>
     ${visibles.length ? `
@@ -8355,13 +8429,13 @@ async function renderPedir(obraId) {
       <table class="tbl-pedir" style="font-size:11px;">
         <thead><tr>
           <th style="width:28px;"><input type="checkbox" style="width:auto;" checked onchange="document.querySelectorAll('.pedir-chk').forEach(c => c.checked = this.checked); _pedirResumen()"></th>
-          <th>Material</th>${modo === 'crono' ? '<th>Comprar antes de</th><th class="num">Necesario</th>' : ''}
-          <th class="num">Computado</th><th class="num">Recibido</th><th class="num">Ya pedido</th><th class="num">A pedir</th><th>Un.</th><th class="num">Precio ref.</th><th>Proveedor (de esta obra)</th>
+          <th>Material</th>${modo === 'crono' ? '<th>Comprar antes de</th>' : ''}${conNec ? '<th class="num">Necesario</th>' : ''}
+          <th class="num" title="De toda la obra">Computado${conNec ? ' (obra)' : ''}</th><th class="num">Recibido</th><th class="num">Ya pedido</th><th class="num">A pedir</th><th>Un.</th><th class="num">Precio ref.</th><th>Proveedor (de esta obra)</th>
         </tr></thead>
         <tbody>${visibles.map(({ f, i }) => `<tr>
           <td><input type="checkbox" class="pedir-chk" data-i="${i}" style="width:auto;" ${f.aPedir > 0 ? 'checked' : ''} onchange="_pedirResumen()"></td>
           <td class="hi">${_escC(f.nombre)}${f.cat || f.desglose ? `<div style="font-size:9px;color:var(--tx3);">${_escC(f.cat)}${f.cat && f.desglose ? ' · ' : ''}${_escC(f.desglose)}</div>` : ''}</td>
-          ${modo === 'crono' ? `<td style="white-space:nowrap;" title="${_escC(f.tareas.join('\n'))}">${_fechaAR(f.fecha)}</td><td class="num">${fmtQ(f.necesario)}</td>` : ''}
+          ${modo === 'crono' ? `<td style="white-space:nowrap;" title="${_escC(f.tareas.join('\n'))}">${_fechaAR(f.fecha)}</td>` : ''}${conNec ? `<td class="num">${fmtQ(f.necesario)}</td>` : ''}
           <td class="num" style="color:var(--tx3);">${fmtQ(f.computado)}</td>
           <td class="num">${f.comprado ? fmtQ(f.comprado) : '—'}</td>
           <td class="num" style="color:var(--am);">${f.pedido ? fmtQ(f.pedido) : '—'}</td>
@@ -8374,7 +8448,7 @@ async function renderPedir(obraId) {
     </div>
     <div class="total-bar" style="gap:12px;"><span class="tl" id="pedir-resumen"></span>
       <span style="display:flex;gap:8px;align-items:center;"><input id="pedir-notas" placeholder="Nota para el pedido (lugar de entrega, horario…)" style="min-width:260px;"><button class="btn btn-primary" onclick="armarPedido()">Armar pedido</button></span></div>`
-    : `<div class="empty"><div class="empty-icon">✓</div>${modo === 'crono' && !periodo ? 'Sin datos del cronograma.' : 'No falta pedir nada' + (modo === 'crono' ? ' para esas tareas' : '') + '.'}<br><span style="font-size:10px;">Tildá "ver también lo cubierto" para ver todos los materiales.</span></div>`}`;
+    : `<div class="empty"><div class="empty-icon">✓</div>${modo === 'crono' && !periodo ? 'Sin datos del cronograma.' : 'No falta pedir nada' + (modo === 'crono' ? ' para esas tareas' : medsF ? ' para lo tildado' : '') + '.'}<br><span style="font-size:10px;">Tildá "ver también lo cubierto" para ver todos los materiales.</span></div>`}`;
   _pedirResumen();
 }
 
@@ -8693,10 +8767,11 @@ function exportCompras() {
   const obraId = document.getElementById('sel-obra-compras').value;
   if (!obraId) { notif('Seleccioná una obra'); return; }
   const obra = obras.find(o => o.id === obraId);
-  const consolidado = consolidarCompras(obraId);
+  const consolidado = consolidarCompras(obraId, comprasMeds(obraId)), filtroTxt = comprasFiltroTexto(obraId);
+  if (!Object.keys(consolidado).length) { notif('Sin materiales para exportar'); return; }
   const items = Object.values(consolidado).sort((a,b) => b.subtotal - a.subtotal);
 
-  let txt = `LISTA DE COMPRAS — ${obra.nombre}\n${'='.repeat(60)}\nFecha: ${new Date().toLocaleDateString('es-AR')}\n\n`;
+  let txt = `LISTA DE COMPRAS — ${obra.nombre}\n${'='.repeat(60)}\nFecha: ${new Date().toLocaleDateString('es-AR')}\n${filtroTxt ? filtroTxt + '\n' : ''}\n`;
   txt += `${'Material'.padEnd(45)} ${'Cant. comercial'.padEnd(20)} ${'Precio unit.'.padEnd(16)} Subtotal\n`;
   txt += '-'.repeat(100) + '\n';
   items.forEach(m => {
@@ -12508,13 +12583,13 @@ function computeObraActualizado(obraId, mesDest, moModo, moPct) {
 }
 
 // Compras: base congelada o actualizada al último CAC (solo obras congeladas)
-function consolidarCompras(obraId) {
+function consolidarCompras(obraId, medsFiltro) {
   const obra = obras.find(o => o.id === obraId), pc = preciosCongeladosDe(obra);
   if (pc && document.getElementById('compras-precios')?.value === 'act') {
     const act = crearActualizacion(pc, ultimoMesCAC('materiales'), 'sin', 0);
-    return conActualizacion(obraId, act, () => consolidarMateriales(obraId));
+    return conActualizacion(obraId, act, () => consolidarMateriales(obraId, medsFiltro));
   }
-  return consolidarMateriales(obraId);
+  return consolidarMateriales(obraId, medsFiltro);
 }
 
 // Presupuesto: rubros base o actualizados según la selección de la pantalla
@@ -12784,13 +12859,13 @@ function exportComprasPDF() {
   const obraId = document.getElementById('sel-obra-compras')?.value;
   if (!obraId) { notif('Seleccioná una obra'); return; }
   const obra = obras.find(o => o.id === obraId);
-  const consolidado = consolidarCompras(obraId);
+  const consolidado = consolidarCompras(obraId, comprasMeds(obraId)), filtroTxt = comprasFiltroTexto(obraId);
   if (!Object.keys(consolidado).length) { notif('Sin materiales para exportar'); return; }
 
   const items = Object.values(consolidado).sort((a,b) => b.subtotal - a.subtotal);
   const total = items.reduce((s,i) => s+i.subtotal, 0);
 
-  let html = pdfCabecera(obra, 'Lista de Compras', `${items.length} materiales`);
+  let html = pdfCabecera(obra, 'Lista de Compras', `${items.length} materiales${filtroTxt ? ' · ' + filtroTxt : ''}`);
   html += `<table><thead><tr>
     <th>Material</th><th class="num">Cant. base</th><th class="num">Cant. comercial</th>
     <th class="num">Precio unit.</th><th class="num">Subtotal</th><th>Rubros</th>
