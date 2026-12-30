@@ -1484,7 +1484,7 @@ function togglePass() {
   else { p.type = 'password'; e.textContent = '👁'; }
 }
 
-const APP_BUILD = '2026-12-30.2';
+const APP_BUILD = '2026-12-30.3';
 console.log('Cómputo de Obras — build', APP_BUILD);
 document.addEventListener('DOMContentLoaded',()=>{const b=document.getElementById('app-build-label');if(b)b.textContent='build '+APP_BUILD;});
 // Red de seguridad: ninguna promesa sin capturar puede dejar el spinner colgado
@@ -4049,22 +4049,24 @@ function armDiagramaSVG(tipo, v) {
   }
 
   else if (tipo === 'losa_vigueta') {
-    const sep = v.sep || 0.50, cc = v.ml || 0.05, x0 = 30, yTop = 80, sc = 230, hcc = Math.max(8, cc*sc*0.8), hb = 34;
+    const sep = v.sep || 0.50, cc = v.ml || 0.05, x0 = 30, yTop = 80, sc = Math.min(230, 315 / (3 * sep)), hcc = Math.max(8, cc*184), hb = 34;
     const n = 3, ancho = n * sep * sc;
     b += _S.text(8, 14, 'Losa de viguetas pretensadas y bovedillas — corte', {size:10,b:true,c:'var(--tx)'});
     b += _S.rect(x0, yTop, ancho, hcc, _cHor, 'var(--bg)');
-    b += _S.line(x0+3, yTop+hcc/2, x0+ancho-3, yTop+hcc/2, _cRef, 1.4, '3 2');
+    if (v.vmalla) b += _S.line(x0+3, yTop+hcc/2, x0+ancho-3, yTop+hcc/2, _cRef, 1.4, '3 2');
+    const dx = v.vdob ? 13 : 0;   // vigueta doble: dos juntas por nervio
+    const vig1 = xv => _S.path(`M${xv-4} ${yTop+hcc} L${xv-4} ${yTop+hcc+hb-6} L${xv-12} ${yTop+hcc+hb-6} L${xv-12} ${yTop+hcc+hb} L${xv+12} ${yTop+hcc+hb} L${xv+12} ${yTop+hcc+hb-6} L${xv+4} ${yTop+hcc+hb-6} L${xv+4} ${yTop+hcc}`, _cMain, 1.6);
     for (let i = 0; i <= n; i++) {
       const xv = x0 + i*sep*sc;
-      b += _S.path(`M${xv-4} ${yTop+hcc} L${xv-4} ${yTop+hcc+hb-6} L${xv-12} ${yTop+hcc+hb-6} L${xv-12} ${yTop+hcc+hb} L${xv+12} ${yTop+hcc+hb} L${xv+12} ${yTop+hcc+hb-6} L${xv+4} ${yTop+hcc+hb-6} L${xv+4} ${yTop+hcc}`, _cMain, 1.6);
-      if (i < n) b += _S.rect(xv+14, yTop+hcc+3, sep*sc-28, hb-6, 'var(--tx3)', 'none', 1, '3 2') + _S.text(xv+sep*sc/2, yTop+hcc+hb/2+4, (v.vgc && v.vgc !== 'bov') ? 'telgopor' : 'bovedilla', {a:'middle',c:'var(--tx3)',size:9});
+      b += dx ? vig1(xv-dx) + vig1(xv+dx) : vig1(xv);
+      if (i < n) b += _S.rect(xv+14+dx, yTop+hcc+3, sep*sc-28-2*dx, hb-6, 'var(--tx3)', 'none', 1, '3 2') + _S.text(xv+sep*sc/2, yTop+hcc+hb/2+4, /^e/.test(v.vgc || '') ? 'telgopor' : 'bovedilla', {a:'middle',c:'var(--tx3)',size:9});
     }
     b += _dimH(x0, x0+sep*sc, yTop+hcc+hb+22, _E('dim-sep', `sep. viguetas ${_fm(sep)} m`));
     b += _dimV(x0+ancho+14, yTop, yTop+hcc, _E('dim-ml', `capa ${_fm(cc*100,0)} cm`), false);
     b += _S.text(300, 212, 'Paño ' + _E('dim-la', `${_fm(v.la || 4)}`) + ' × ' + _E('dim-lb', `${_fm(v.lb || 3)} m`) + ' · ' + _E('dim-cant-elem', `${ne} ${ne === 1 ? 'paño' : 'paños'}`), {size:10,b:true});
-    b += _leyenda(30, 212, [{c:_cMain,t:'vigueta pretensada'},{c:_cRef,t:'malla en capa de compresión',dash:'3 2'}]);
+    b += _leyenda(30, 212, [{c:_cMain,t:'vigueta pretensada'}, ...(v.vmalla ? [{c:_cRef,t:'malla en capa de compresión',dash:'3 2'}] : [])]);
     b += _planLuz(452, 40, 88, 64, v.luz === 'lb' ? 'lb' : 'la', v.la, v.lb);
-    notas = [`Las viguetas cubren la <b>luz</b> (${v.luz === 'lb' ? 'el Ancho' : 'el Largo'} del paño) y apoyan en los lados opuestos · cantidad = lado sin apoyo / separación · ${v.vgc && v.vgc !== 'bov' ? 'bloques de telgopor de 1 m a lo largo de cada vigueta' : 'bovedillas ≈ 5,6 u/m²'} · Hº = superficie × (capa + 1 cm de relleno)`];
+    notas = [`Las viguetas cubren la <b>luz</b> (${v.luz === 'lb' ? 'el Ancho' : 'el Largo'} del paño) y apoyan en los lados opuestos · cantidad = lado sin apoyo / separación (× 2 si es doble) · ${/^e/.test(v.vgc || '') ? 'telgopor: bloques enteros a lo largo de cada nervio' : 'bovedillas por m² = 1 ÷ (separación × largo de la pieza)'} · Hº = superficie × (capa + relleno entre viguetas según el alto del bloque)`];
   }
 
   if (!b) return '';
@@ -4089,7 +4091,7 @@ function renderArmDiagrama() {
   const g = id => num(document.getElementById(id)?.value);
   const v = {
     la: g('dim-la'), lb: g('dim-lb'), ml: g('dim-ml'), sep: g('dim-sep'), sep2: g('dim-sep2'),
-    sepX: g('dim-sep'), sepY: g('dim-sep2'), luz: document.getElementById('dim-luz')?.value || 'la', vgc: document.getElementById('dim-vg-comp')?.value || 'bov',
+    sepX: g('dim-sep'), sepY: g('dim-sep2'), luz: document.getElementById('dim-luz')?.value || 'la', vgc: document.getElementById('dim-vg-comp')?.value || 'bov', vdob: document.getElementById('dim-vg-dob')?.value === '2', vmalla: !!document.getElementById('dim-vg-malla')?.value,
     np: g('dim-np') || 0, ns: g('dim-ns') || 0, ni: g('dim-ni') || 0, anc: g('dim-anc'),
     diamSup: document.getElementById('dim-diam-sup')?.value || '', diamEst: document.getElementById('dim-diam-est')?.value || '',
     diam: document.getElementById('dim-diam-ppal')?.value || document.getElementById('dim-hierro-diam')?.value || 'MAT-003',
@@ -4579,7 +4581,7 @@ function calcDimLosaVigueta() {
 
   // Guardar para saveMedicion
   if (m2 > 0) {
-    window._armResult = { m3: +m2.toFixed(2), resumen: `${cantP > 1 ? cantP + ' paños · ' : ''}${largo}×${ancho}m · luz ${c.luzM}m · sep ${sep}m · CC ${espCC}m · ${c.vmat ? c.vmat.nombre.replace(/^Vigueta hormigón /i, 'vigueta ') : 'vigueta'} · ${c.comp.nom.toLowerCase()}` };
+    window._armResult = { m3: +m2.toFixed(2), resumen: `${cantP > 1 ? cantP + ' paños · ' : ''}${largo}×${ancho}m · luz ${c.luzM}m · sep ${sep}m · CC ${espCC}m · ${c.vmat ? c.vmat.nombre.replace(/^Vigueta hormigón /i, 'vigueta ') : 'vigueta'} · ${c.comp.nom.replace(' — a definir', '').toLowerCase()}` };
     window._armTipo = 'losa_vigueta';
     window._armDims = { largo, ancho, sep, espCC, cantElem: cantP, luz: p.luz, vg: vigStr(p) };
   }
@@ -4696,21 +4698,70 @@ function nervGeom(p, k) {
            mlInf: filas * p.ni * lBar, mlSup: filas * p.ns * lBar, nEst: filas * nEstNerv, nEstNerv, mlEst: filas * nEstNerv * k.perEst };
 }
 // ── Losa de viguetas: vigueta elegida (o automática por la luz) y relleno bovedilla / telgopor ─────────────
-// Datos en la descripción:  vg:c=bov|e10|e12;v=auto|MAT-0xx;luz=la|lb;sep=0.5;la=4;lb=3;cc=0.05;np=2
+// Datos en la descripción:  vg:f=2;c=<relleno>;v=auto|MAT-0xx;d=1|2;m=<malla>;ri=<riostras>;luz=la|lb;sep=0.5;la=4;lb=3;cc=0.05;np=2
+// f=2: cantidades por catálogo (dic-2026). Sin f=2 (guardadas antes): cuenta vieja, hasta que se reabran y guarden.
 // Sin vg: la medición sigue con el coeficiente fijo de la tarea (0,42 vigueta de 4,20 m + 5,6 bovedillas + 0,06 m³ por m²).
 const VG_COMP = { bov: { nom: 'Bovedilla cerámica', cod: 'MAT-033' }, e10: { nom: 'Telgopor 10 cm de alto', cod: 'MAT-043' }, e12: { nom: 'Telgopor 12 cm de alto', cod: 'MAT-044' } };
 const VG_APOYO = 0.20;        // apoyo total (10 cm por extremo): la vigueta tiene que ser ≥ luz + 0,20 m
 const VG_EPS_LARGO = 1.0;     // largo del bloque de telgopor (los MAT-043 / MAT-044 son de 1000 mm)
-const VG_BOV_M2 = 5.6;        // bovedillas por m² (el mismo valor que usaba el coeficiente)
-const VG_RELLENO = 0.01;      // m³/m² de hormigón entre viguetas, además de la capa (con capa de 5 cm da los 0,06 del coeficiente)
+const VG_BOV_M2 = 5.6;        // solo cuenta vieja (sin f=2)
+const VG_RELLENO = 0.01;      // solo cuenta vieja (sin f=2)
+// Rellenos: tipo-alto-largo en cm. Medidas de Tensolite (EPS 10/12/16,5 × 100) y Pretensados Córdoba (9/13/17 × 40 × 25).
+// Los que no estén en la base computan igual, como "— a definir". Los de la base con otra medida se suman solos.
+const VG_CATALOGO = ['eps-10-100', 'eps-12-100', 'eps-16.5-100', 'cer-9-25', 'cer-13-25', 'cer-17-25', 'hor-9-25', 'hor-13-25', 'hor-17-25'];
+const VG_TIPOS = { eps: 'Bloque telgopor losa', cer: 'Bovedilla cerámica', hor: 'Bovedilla de hormigón' };
+// m³/m² de hormigón entre viguetas, además de la capa, según el alto (cm) del relleno: tabla del catálogo menos la capa.
+// Simple cada 0,50 m, doble cada 0,62 m. Bloque de 9 cm con vigueta doble: estimado (la tabla de Tensolite trae un valor imposible).
+const VG_FILL = {
+  eps: { 1: [[10, 0.002], [12, 0.005], [16.5, 0.012]], 2: [[10, 0.009], [12, 0.015], [16.5, 0.029]] },
+  bloque: { 1: [[9, 0.005], [13, 0.014], [17, 0.026]], 2: [[9, 0.012], [13, 0.025], [17, 0.042]] }
+};
+const VG_SEP = { 1: 0.50, 2: 0.62 };
+const VG_RIOSTRA = 0.10;      // ancho de la riostra (m)
+function vigRelleno(key) {
+  if (key === 'bov') return { key, tipo: 'cer', alto: 12, largo: 0.25, nom: 'Bovedilla común 25x2,5x12cm', cod: 'MAT-033' };
+  const m = String(key || '').match(/^(eps|cer|hor)-(\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)$/);
+  if (!m || !(+m[2] > 0) || !(+m[3] > 0)) return null;
+  const mat = vigRellenosBase().find(x => x.key === key), t = m[1], alto = +m[2], largo = +m[3];
+  const nom = t === 'eps' ? `${VG_TIPOS.eps} ${alto * 10}x420x${largo * 10}mm` : `${VG_TIPOS[t]} ${String(alto).replace('.', ',')}x40x${largo}cm`;
+  return { key, tipo: t, alto, largo: largo / 100, nom: mat ? mat.nombre : nom + ' — a definir', cod: mat ? mat.cod : null };
+}
+// Materiales de la base que sirven de relleno: "Bloque telgopor losa 100x420x1000mm", "Bovedilla cerámica 13x40x25cm" (alto × ancho × largo)
+function vigRellenosBase() {
+  const n = x => parseFloat(String(x).replace(',', '.')), out = [];
+  matsEmpresa().forEach(m => {
+    const nom = String(m.nombre || '');
+    let q = nom.match(/telgopor\s+losa\s+(\d+)\s*x\s*(\d+)\s*x\s*(\d+)\s*mm/i);
+    if (q) { out.push({ key: `eps-${n(q[1]) / 10}-${n(q[3]) / 10}`, nombre: nom, cod: m.cod }); return; }
+    q = nom.match(/^bovedilla\s+(?:de\s+)?(cer[aá]mica|hormig[oó]n|eps|telgopor)\D*(\d+(?:[.,]\d+)?)\s*x\s*(\d+(?:[.,]\d+)?)\s*x\s*(\d+(?:[.,]\d+)?)\s*cm/i);
+    if (q) out.push({ key: `${/^cer/i.test(q[1]) ? 'cer' : /^hor/i.test(q[1]) ? 'hor' : 'eps'}-${n(q[2])}-${n(q[4])}`, nombre: nom, cod: m.cod });
+  });
+  return out;
+}
+function vigRellenos() {
+  const keys = [...new Set([...VG_CATALOGO, ...vigRellenosBase().map(x => x.key)])].map(vigRelleno).filter(Boolean);
+  const ord = { eps: 0, cer: 1, hor: 2 };
+  return [...keys.sort((a, b) => ord[a.tipo] - ord[b.tipo] || a.alto - b.alto || a.largo - b.largo), vigRelleno('bov')];
+}
+// Interpola la tabla por alto; fuera de rango usa el extremo
+function vigFill(tipo, alto, d) {
+  const t = VG_FILL[tipo === 'eps' ? 'eps' : 'bloque'][d === 2 ? 2 : 1];
+  if (alto <= t[0][0]) return t[0][1];
+  for (let i = 1; i < t.length; i++) if (alto <= t[i][0]) return t[i-1][1] + (t[i][1] - t[i-1][1]) * (alto - t[i-1][0]) / (t[i][0] - t[i-1][0]);
+  return t[t.length - 1][1];
+}
 function vigNorm(p) {
   p = p || {};
   const n = (v, d) => (v === undefined || v === null || v === '' || isNaN(parseFloat(v))) ? d : parseFloat(v);
+  const f2 = String(p.f) === '2', d = f2 && String(p.d) === '2' ? 2 : 1, sep0 = VG_SEP[d];
   return {
-    c: VG_COMP[p.c] ? p.c : 'bov',
+    f: f2 ? 2 : 1, d,
+    m: f2 && /^MAT-\w+$/.test(String(p.m || '')) ? String(p.m) : '',
+    ri: f2 ? Math.max(0, Math.round(n(p.ri, 0))) : 0,
+    c: f2 ? (vigRelleno(p.c) ? p.c : 'bov') : (VG_COMP[p.c] ? p.c : 'bov'),
     v: /^MAT-\d+$/.test(String(p.v || '')) ? String(p.v) : 'auto',
     luz: p.luz === 'lb' ? 'lb' : 'la',
-    sep: n(p.sep, 0.50) > 0 ? n(p.sep, 0.50) : 0.50,
+    sep: n(p.sep, sep0) > 0 ? n(p.sep, sep0) : sep0,
     la: Math.max(0, n(p.la, 0)), lb: Math.max(0, n(p.lb, 0)),
     cc: Math.max(0, n(p.cc, 0.05)), np: Math.max(1, n(p.np, 1))
   };
@@ -4720,7 +4771,7 @@ function vigParse(str) {
   (str || '').split(';').forEach(kv => { const i = kv.indexOf('='); if (i > 0) o[kv.slice(0, i).trim()] = kv.slice(i + 1).trim(); });
   return vigNorm(o);
 }
-function vigStr(p) { p = vigNorm(p); return `c=${p.c};v=${p.v};luz=${p.luz};sep=${p.sep};la=${p.la};lb=${p.lb};cc=${p.cc};np=${p.np}`; }
+function vigStr(p) { p = vigNorm(p); return `${p.f === 2 ? `f=2;d=${p.d};m=${p.m};ri=${p.ri};` : ''}c=${p.c};v=${p.v};luz=${p.luz};sep=${p.sep};la=${p.la};lb=${p.lb};cc=${p.cc};np=${p.np}`; }
 function vigDesdeDesc(desc) { const m = String(desc || '').match(/(?:^|\|)\s*vg:([^|]*)/); return m ? vigParse(m[1]) : null; }
 // Sin medidas del paño (importada y editada sin cargar largo/ancho) no se pueden contar viguetas: sigue el coeficiente fijo.
 function vigActivo(coef, med) {
@@ -4793,13 +4844,22 @@ function vigCalc(p, m2) {
   const m2P = p.la * p.lb * p.np;
   m2 = m2 > 0 ? m2 : m2P;
   const k = m2P > 0 ? m2 / m2P : 1;                     // los m² de la medición pueden diferir del paño medido: se escala
-  const nVig = ladoSin > 0 ? Math.ceil(Math.ceil(ladoSin / p.sep) * p.np * k) : 0;
+  const nNerv = ladoSin > 0 ? Math.ceil(Math.ceil(ladoSin / p.sep - 1e-9) * p.np * k - 1e-9) : 0, nVig = nNerv * p.d;
   const cat = vigCatalogo(), need = luzM + VG_APOYO;
   const auto = p.v === 'auto';
   let vmat = auto ? cat.find(x => x.largo >= need - 1e-9) : cat.find(x => x.cod === p.v);
   let ningunaLlega = false, corta = false;
   if (auto && !vmat) { vmat = cat[cat.length - 1] || null; ningunaLlega = true; }
   if (!auto && vmat && vmat.largo < need - 1e-9) corta = true;
+  if (p.f === 2) {
+    const comp = vigRelleno(p.c), fill = vigFill(comp.tipo, comp.alto, p.d) * VG_SEP[p.d] / p.sep;
+    // EPS: bloques enteros a lo largo de cada nervio. Bovedilla: 1 ÷ (separación × largo de la pieza) por m².
+    const nComp = comp.tipo === 'eps' ? nNerv * Math.ceil(luzM / comp.largo - 1e-9) : m2 / (p.sep * comp.largo);
+    // Riostra: 10 cm de ancho × alto del relleno, en el ancho de bloque que reemplaza (0,40 m por nervio)
+    const horRi = p.ri * p.np * k * VG_RIOSTRA * (comp.alto / 100) * ladoSin * Math.min(1, 0.40 / p.sep);
+    const horCap = m2 * p.cc, horRell = m2 * fill;
+    return { p, luzM, ladoSin, m2, nNerv, nVig, vmat, auto, need, ningunaLlega, corta, comp, nComp, fill, horCap, horRell, horRi, hor: horCap + horRell + horRi, malla: p.m ? mallaCalc(p.m, m2) : null };
+  }
   const comp = VG_COMP[p.c];
   const nComp = p.c === 'bov' ? m2 * VG_BOV_M2 : nVig * Math.ceil(luzM / VG_EPS_LARGO - 1e-9);
   return { p, luzM, ladoSin, m2, nVig, vmat, auto, need, ningunaLlega, corta, comp, nComp, hor: m2 * (p.cc + VG_RELLENO) };
@@ -4811,22 +4871,41 @@ function vigPreviewHTML(c, insitu) {
   h += `<b>Vigueta${c.auto ? ' (automática)' : ''}:</b> ${c.vmat ? c.vmat.nombre : '—'} × ${c.nVig} u · luz ${f(c.luzM)} m + apoyos ${f(VG_APOYO)} m = ${f(c.need)} m<br>`;
   if (c.ningunaLlega) h += `<span style="color:var(--am);">⚠ Ninguna vigueta de la base llega a ${f(c.need)} m: se muestra la más larga. Revisá la luz o cargá una vigueta más larga en Bases → Materiales.</span><br>`;
   if (c.corta) h += `<span style="color:var(--am);">⚠ La vigueta elegida (${f(c.vmat.largo)} m) es más corta que luz + apoyos (${f(c.need)} m).</span><br>`;
-  h += `<b>${c.comp.nom}:</b> ~${Math.ceil(c.nComp)} u${c.p.c === 'bov' ? ` (${f(VG_BOV_M2, 1)}/m²)` : ` · bloques de ${f(VG_EPS_LARGO, 1)} m a lo largo de cada vigueta`}<br>`;
-  h += `<b>Hº capa + relleno:</b> ${f(c.hor, 3)} m³ (capa ${f(c.p.cc)} m + ${f(VG_RELLENO)} m de relleno entre viguetas)<br>`;
+  if (c.p.d === 2) h += `<b>Vigueta doble:</b> ${c.nNerv} nervios × 2, cada ${f(c.p.sep)} m<br>`;
+  h += `<b>Relleno:</b> ${_escH(c.comp.nom)} × ${Math.ceil(c.nComp - 1e-9)} u (${f(c.nComp / c.m2, 1)}/m², sin desperdicio)<br>`;
+  h += `<b>Alto total de losa:</b> ${f(c.comp.alto + c.p.cc * 100, 1)} cm (relleno ${f(c.comp.alto, 1)} + capa ${f(c.p.cc * 100, 1)})<br>`;
+  h += `<b>Hº:</b> ${f(c.hor, 3)} m³ = capa ${f(c.horCap, 3)} + entre viguetas ${f(c.horRell, 3)}${c.horRi > 0 ? ` + riostras ${f(c.horRi, 3)}` : ''}<br>`;
+  h += c.malla ? `<b>Malla:</b> ${f(c.malla.m2Malla)} m² (con 10% de solape) → ${c.malla.hojas} hojas<br>`
+               : `<span style="color:var(--am);">⚠ Sin malla: los catálogos piden armadura de repartición en la capa.</span><br>`;
+  if (c.luzM > 4 && !(c.p.ri > 0)) h += `<span style="color:var(--am);">⚠ Luz mayor a 4 m: los catálogos recomiendan riostra transversal.</span><br>`;
   if (insitu) h += `<b>Hº in situ:</b> ` + hoInsituMix().map(x => { const d = _divComercial(x), q = c.hor * num(x.coef) / (d.divisor > 1 ? d.divisor : 1); return `${_escH(String(x.matRef).split(/ x | \(| 1-3/)[0])} ${f(q)} ${d.unComercial}`; }).join(' · ') + ' (sin desperdicio)<br>';
   return h;
 }
 // Selectores del formulario (alta y edición)
 function vigSelectsHTML(pfx, fn) {
-  const sel = (id, label, opts) => `<div class="ig-item"><div class="ig-label">${label}</div>
+  const sel = (id, label, opts) => `<div class="ig-item" style="grid-column:span 2;"><div class="ig-label">${label}</div>
     <select class="ig-input" id="${pfx}${id}" onchange="${fn}" style="font-family:var(--mono);font-size:11px;padding:6px;">${opts}</select></div>`;
-  const comp = Object.entries(VG_COMP).map(([k, v]) => `<option value="${k}">${v.nom}</option>`).join('');
+  const comp = vigRellenos().map(x => `<option value="${x.key}" ${x.key === 'bov' ? 'selected' : ''}>${_escH(x.nom)}</option>`).join('');
   const vig = `<option value="auto">Automática: la más corta que cubra luz + ${VG_APOYO.toFixed(2).replace('.', ',')} m</option>` + vigCatalogo().map(x => `<option value="${x.cod}">${_escH(x.nombre)}</option>`).join('');
-  return sel('dim-vg-comp', 'Relleno entre viguetas', comp) + sel('dim-vg-vig', 'Vigueta', vig);
+  const dob = `<div class="ig-item"><div class="ig-label">Vigueta por nervio</div>
+    <select class="ig-input" id="${pfx}dim-vg-dob" onchange="vigDobleCambio('${pfx}');${fn}" style="font-family:var(--mono);font-size:11px;padding:6px;"><option value="1">Simple (cada 0,50 m)</option><option value="2">Doble (cada 0,62 m)</option></select></div>`;
+  const ri = `<div class="ig-item"><div class="ig-label">Riostras por paño (10 cm)</div><input class="ig-input" id="${pfx}dim-vg-ri" type="number" min="0" step="1" placeholder="0" oninput="${fn}"></div>`;
+  return sel('dim-vg-comp', 'Relleno entre viguetas', comp) + sel('dim-vg-vig', 'Vigueta', vig) + dob + sel('dim-vg-malla', 'Malla de repartición', mallaOptsHTML()) + ri;
+}
+// Al pasar de simple a doble (o al revés) la separación vuelve a la del catálogo
+function vigDobleCambio(pfx) {
+  const s = document.getElementById(pfx + 'dim-sep'), d = document.getElementById(pfx + 'dim-vg-dob');
+  if (s && d) s.value = VG_SEP[d.value === '2' ? 2 : 1];
+}
+// Carga una medición guardada; las viejas (sin f=2) pasan al relleno equivalente
+function vigCargarUI(pfx, p) {
+  const set = (id, v) => { const el = document.getElementById(pfx + id); if (el) el.value = v; };
+  set('dim-vg-comp', p.f === 2 ? p.c : ({ e10: 'eps-10-100', e12: 'eps-12-100' }[p.c] || 'bov'));
+  set('dim-vg-vig', p.v); set('dim-vg-dob', p.d); set('dim-vg-malla', p.m); set('dim-vg-ri', p.ri || '');
 }
 function vigLeerUI(pfx) {
   const gv = id => document.getElementById(pfx + id)?.value;
-  return vigNorm({ c: gv('dim-vg-comp'), v: gv('dim-vg-vig'), luz: gv('dim-luz'), sep: gv('dim-sep'), la: gv('dim-la'), lb: gv('dim-lb'), cc: gv('dim-ml'), np: gv('dim-cant-elem') });
+  return vigNorm({ f: 2, d: gv('dim-vg-dob'), m: gv('dim-vg-malla'), ri: gv('dim-vg-ri'), c: gv('dim-vg-comp'), v: gv('dim-vg-vig'), luz: gv('dim-luz'), sep: gv('dim-sep'), la: gv('dim-la'), lb: gv('dim-lb'), cc: gv('dim-ml'), np: gv('dim-cant-elem') });
 }
 // Materiales de una medición de losa de viguetas con datos guardados (vg:). m² = cantidad de la medición.
 function vigMatItems(coef, med, desp) {
@@ -4837,7 +4916,9 @@ function vigMatItems(coef, med, desp) {
   const add = (mat, nom, un, base, com) => { if (!(base > 0)) return; const precio = mat ? num(mat.precio) : 0;
     out.push({ nombre: mat ? mat.nombre : nom, unidad: un, unComercial: un, divisor: 1, cantidadBase: +base.toFixed(4), cantidadComercial: com, precioUnit: precio, subtotal: com * precio, matFound: !!mat }); };
   if (c.vmat) add(matPorCod(c.vmat.cod), c.vmat.nombre, 'u', c.nVig, c.nVig);
-  add(matPorCod(c.comp.cod) || findMat(c.comp.nom), c.comp.nom + ' — a definir', 'u', c.nComp * dsp, Math.ceil(c.nComp * dsp - 1e-9));
+  if (p.f === 2) add(c.comp.cod ? matPorCod(c.comp.cod) : null, c.comp.nom, 'u', c.nComp * dsp, Math.ceil(c.nComp * dsp - 1e-9));
+  else add(matPorCod(c.comp.cod) || findMat(c.comp.nom), c.comp.nom + ' — a definir', 'u', c.nComp * dsp, Math.ceil(c.nComp * dsp - 1e-9));
+  if (c.malla) add(matPorCod(c.malla.mt.cod), c.malla.mt.nombre, 'u', c.malla.hojas, c.malla.hojas);
   if (hoEsInsitu(coef, med)) {
     hoInsituMix().forEach(x => {
       const base = c.hor * dsp * num(x.coef), { divisor, unComercial } = _divComercial(x), mat = findMat(x.matRef);
@@ -6153,7 +6234,7 @@ function renderEditArmDiagrama() {
   const g = id => num(document.getElementById('e-' + id)?.value);
   const v = {
     la: g('dim-la'), lb: g('dim-lb'), ml: g('dim-ml'), sep: g('dim-sep'), sep2: g('dim-sep2'),
-    sepX: g('dim-sep'), sepY: g('dim-sep2'), luz: document.getElementById('e-dim-luz')?.value || 'la', vgc: document.getElementById('e-dim-vg-comp')?.value || 'bov',
+    sepX: g('dim-sep'), sepY: g('dim-sep2'), luz: document.getElementById('e-dim-luz')?.value || 'la', vgc: document.getElementById('e-dim-vg-comp')?.value || 'bov', vdob: document.getElementById('e-dim-vg-dob')?.value === '2', vmalla: !!document.getElementById('e-dim-vg-malla')?.value,
     np: g('dim-np') || 0, ns: g('dim-ns') || 0, ni: g('dim-ni') || 0, anc: g('dim-anc'),
     diamSup: document.getElementById('e-dim-diam-sup')?.value || '', diamEst: document.getElementById('e-dim-diam-est')?.value || '',
     diam: document.getElementById('e-dim-diam-ppal')?.value || document.getElementById('e-dim-hierro-diam')?.value || 'MAT-003',
@@ -6568,9 +6649,7 @@ function openEditMed(medId) {
         if (armData.iLuz && document.getElementById('e-dim-luz'))
           document.getElementById('e-dim-luz').value = armData.iLuz;
         if (armData.vg) {
-          const vgP = vigParse(armData.vg);
-          if (document.getElementById('e-dim-vg-comp')) document.getElementById('e-dim-vg-comp').value = vgP.c;
-          if (document.getElementById('e-dim-vg-vig')) document.getElementById('e-dim-vg-vig').value = vgP.v;
+          vigCargarUI('e-', vigParse(armData.vg));
         }
         if (skipCalcPrefill) {
           const pv = document.getElementById('e-arm-preview');
