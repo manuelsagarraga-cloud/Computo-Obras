@@ -1484,7 +1484,7 @@ function togglePass() {
   else { p.type = 'password'; e.textContent = '👁'; }
 }
 
-const APP_BUILD = '2026-12-30.1';
+const APP_BUILD = '2026-12-30.2';
 console.log('Cómputo de Obras — build', APP_BUILD);
 document.addEventListener('DOMContentLoaded',()=>{const b=document.getElementById('app-build-label');if(b)b.textContent='build '+APP_BUILD;});
 // Red de seguridad: ninguna promesa sin capturar puede dejar el spinner colgado
@@ -4557,6 +4557,9 @@ function onTareaChange() {
     } else {
       window._hormigonOriginalMatRef = null;
     }
+  } else if (hoAdmitePedido(coef)) {
+    wrap.insertAdjacentHTML('beforeend', hoPedidoHTML('', ''));
+    window._hormigonOriginalMatRef = HO_PEDIDO;
   } else {
     window._hormigonOriginalMatRef = null;
   }
@@ -4747,8 +4750,31 @@ function hoEsInsitu(coef, med) {
 }
 // Reemplaza el hormigón elaborado de la tarea por cemento + arena + granza cuando la medición es in situ
 function matsConHoInsitu(coef, med, coefMats) {
+  const ped = hoPedidoMat(coef, med);
+  if (ped) return [{ matRef: ped.nombre, coef: 1, un: 'm³', divisor: 1, unComercial: 'm³' }];
   if (!hoEsInsitu(coef, med)) return coefMats;
   return coefMats.flatMap(cm => esHormigonElegible(cm.matRef) ? hoInsituMix().map(x => ({ ...x, coef: num(x.coef) * num(cm.coef) })) : [cm]);
+}
+// ── Hormigón de pendiente (9.6) pedido a planta ──
+// Al revés que arriba: la tarea es in situ (cemento + cal + perlita) y la medición puede pedir el hormigón hecho.
+// Se guarda en mat_overrides como { "HO_PEDIDO": id del material }; sin eso, sigue in situ. 1 m³ por m³.
+const HO_PEDIDO = 'HO_PEDIDO';
+function hoAdmitePedido(coef) { return !!coef && tipoEstructural(coef.cod) === 'cubierta_alivianado'; }
+function hoPedidoMat(coef, med) {
+  const id = hoAdmitePedido(coef) && med && med.mat_overrides && med.mat_overrides[HO_PEDIDO];
+  return id ? matsEmpresa().find(m => m.id === id) || null : null;
+}
+function hoPedidoHTML(pfx, selId) {
+  const ops = matsEmpresa().filter(m => esHormigonElegible(m.nombre))
+    .sort((a, b) => /pendiente|alivian/i.test(b.nombre) - /pendiente|alivian/i.test(a.nombre) || a.nombre.localeCompare(b.nombre));
+  return `<div style="grid-column:1/-1;margin-top:8px;border-top:1px solid var(--border);padding-top:8px;">
+    <div class="ig-label" style="margin-bottom:4px;">Tipo de hormigón</div>
+    <select class="ig-input" id="${pfx}sel-hormigon-tipo" style="font-family:var(--mono);font-size:11px;padding:6px;max-width:380px;">
+      <option value="">In situ (los materiales de la tarea)</option>
+      ${ops.map(h => `<option value="${h.id}" ${h.id === selId ? 'selected' : ''}>Pedido: ${_escH(h.nombre)}${num(h.precio) > 0 ? '' : ' (sin precio)'}</option>`).join('')}
+    </select>
+    <div style="font-size:9px;color:var(--tx3);margin-top:3px;">Pedido: 1 m³ de hormigón por m³ medido, en lugar de cemento, cal y perlita.</div>
+  </div>`;
 }
 function hoInsituOption(coef, sel) {
   return tipoEstructural(coef.cod) === 'losa_vigueta' ? `<option value="${HO_INSITU}" ${sel ? 'selected' : ''}>Hormigón in situ (mezcla en obra 1:3:3)</option>` : '';
@@ -6068,7 +6094,7 @@ function _buildEditDimsWrap(coef, wrap) {
   }
 
   // Tareas no estructurales (muro, piso, contrapiso, excavación…): mismas medidas que en "Nueva medición"
-  if (!tipo) { const cfg = dimsConfig(coef); if (cfg && cfg.labels) { wrap.innerHTML = editDimsHTML(cfg); setTimeout(() => editDimsPrecargar(cfg), 0); } }
+  if (!tipo || tipo === 'cubierta_alivianado') { const cfg = dimsConfig(coef); if (cfg && cfg.labels) { wrap.innerHTML = editDimsHTML(cfg); setTimeout(() => editDimsPrecargar(cfg), 0); } }
 
   // ── Selector de hormigón variable en modal de edición ──
   const coefMatsArr2 = Array.isArray(coef.mats) ? coef.mats : (typeof coef.mats === 'string' ? JSON.parse(coef.mats || '[]') : []);
@@ -6099,6 +6125,10 @@ function _buildEditDimsWrap(coef, wrap) {
     } else {
       window._editHormigonOriginalMatRef = null;
     }
+  } else if (hoAdmitePedido(coef)) {
+    const med = editingMedId ? meds.find(m => m.id === editingMedId) : null;
+    wrap.insertAdjacentHTML('beforeend', hoPedidoHTML('e-', (hoPedidoMat(coef, med) || {}).id));
+    window._editHormigonOriginalMatRef = HO_PEDIDO;
   } else {
     window._editHormigonOriginalMatRef = null;
   }
